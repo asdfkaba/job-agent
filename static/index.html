@@ -20,13 +20,18 @@
   .actions button { font: inherit; padding: .3rem .8rem; }
   .bewertung { border-left: 3px solid #88a; padding-left: .8rem; margin: .8rem 0; }
   .fehler { color: #b00; }
+  .umschalter { display: block; padding: .6rem 1rem; border-bottom: 1px solid #ddd; background: #f6f6f6; }
 </style>
 </head>
 <body>
 <div id="app">
   <main>
-    <nav aria-label="Offene Stellen">
-      <p v-if="!offen.length" style="padding: 0 1rem">Keine offenen Stellen.</p>
+    <nav aria-label="Stellen">
+      <label class="umschalter">
+        <input type="checkbox" v-model="aussortiert" @change="aktiv = null; ergebnis = null; laden()">
+        Aussortierte zeigen (Stichprobe des Vorfilters)
+      </label>
+      <p v-if="!offen.length" style="padding: 0 1rem">{{ aussortiert ? "Keine aussortierten Stellen." : "Keine offenen Stellen." }}</p>
       <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
         {{ s.titel }}<br><small>{{ s.firma }} · {{ s.ort }}</small>
       </button>
@@ -46,6 +51,7 @@
         <button @click="ergebnis = null">Weiter</button>
       </template>
       <template v-else-if="aktiv">
+        <p v-if="aussortiert" class="meta">Vom Vorfilter aussortiert. Ablehnen bestätigt das, Bewerben/Vormerken holt die Stelle zurück.</p>
         <h1>{{ aktiv.titel }}</h1>
         <p class="meta">
           {{ aktiv.firma }} · {{ aktiv.ort }}<span v-if="aktiv.frist"> · Frist {{ aktiv.frist }}</span>
@@ -66,11 +72,11 @@
 </div>
 <script>
 Vue.createApp({
-  data: () => ({ offen: [], aktiv: null, grund: "", ergebnis: null, fehler: "" }),
+  data: () => ({ offen: [], aussortiert: false, aktiv: null, grund: "", ergebnis: null, fehler: "" }),
   async mounted() { await this.laden(); },
   methods: {
     async laden() {
-      const r = await fetch("/api/offen");
+      const r = await fetch(`/api/offen?aussortiert=${this.aussortiert}`);
       this.offen = await r.json();
     },
     waehlen(s) { this.aktiv = s; this.grund = ""; this.ergebnis = null; this.fehler = ""; },

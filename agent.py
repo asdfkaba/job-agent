@@ -30,15 +30,18 @@ MAX_STEPS = 8
 LABELS = ["passt", "quereinstieg", "grenzfall", "weg", "ungelesen"]
 
 # Postings waiting for the user's decision: not decided, not a duplicate, and not dropped by the
-# /jobsuche pre-filter (latest claude-jobsuche assessment 'weg'). Shared with server.py.
-OFFEN_SQL = """
+# /jobsuche pre-filter (latest claude-jobsuche assessment 'weg'). AUSSORTIERT_SQL: the dropped ones,
+# for spot checks of the pre-filter. Both shared with server.py.
+_UNENTSCHIEDEN_SQL = """
 SELECT s.id, s.firma, s.titel, s.ort, s.frist, s.url, s.anzeige_text FROM stellen s
 WHERE s.entscheidung IS NULL AND s.duplikat_von IS NULL
   AND COALESCE((SELECT b.einschaetzung FROM bewertungen b
                 WHERE b.stelle_id = s.id AND b.bewerter = 'claude-jobsuche'
-                ORDER BY b.gelesen DESC, b.datum DESC, b.rowid DESC LIMIT 1), '') != 'weg'
+                ORDER BY b.gelesen DESC, b.datum DESC, b.rowid DESC LIMIT 1), '') {op} 'weg'
 ORDER BY s.gesehen_am DESC, s.id
 """
+OFFEN_SQL = _UNENTSCHIEDEN_SQL.format(op="!=")
+AUSSORTIERT_SQL = _UNENTSCHIEDEN_SQL.format(op="=")
 
 SYSTEM = """Du bewertest Stellenanzeigen für einen Bewerber anhand seines Lebenslaufs und seiner Kriterien.
 Lies immer zuerst Lebenslauf, Kriterien und Anzeige mit den Tools, bevor du urteilst.

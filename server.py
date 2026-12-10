@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from agent import OFFEN_SQL
+from agent import AUSSORTIERT_SQL, OFFEN_SQL
 
 HERE = pathlib.Path(__file__).parent
 DB_FILE = os.environ.get("JOBSUCHE_DB", str(pathlib.Path.home() / "Bewerbungen/jobsuche/jobsuche.db"))
@@ -37,9 +37,10 @@ def index():
 
 
 @app.get("/api/offen")
-def offen():
+def offen(aussortiert: bool = False):
+    """Open postings; with aussortiert=true the ones the /jobsuche pre-filter dropped (spot check)."""
     with db() as con:
-        return [dict(r) for r in con.execute(OFFEN_SQL)]
+        return [dict(r) for r in con.execute(AUSSORTIERT_SQL if aussortiert else OFFEN_SQL)]
 
 
 @app.post("/api/stellen/{stelle_id:path}/entscheidung")
