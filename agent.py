@@ -10,10 +10,11 @@ Talks to any OpenAI-compatible /chat/completions endpoint (no SDK). Config via e
 Criteria (what the applicant wants and does not want): kriterien.md next to this script.
 
 Usage:
-  python3 agent.py [--bewerter agent-v3] [--limit N] [stelle_id ...]   # default: the eval set (decision, text, no duplicate)
+  python3 agent.py [--bewerter NAME] [--limit N] [stelle_id ...]   # default: the eval set (decision, text, no duplicate)
   python3 agent.py --offen      # open postings (as shown in the web UI) not yet assessed by --bewerter
   python3 agent.py --selfcheck
-Results go to table bewertungen (bewerter = --bewerter); then run: python3 eval.py agent-v3
+Results go to table bewertungen as bewerter agent-<VERSION>-<LLM_MODEL> (or --bewerter); the name is printed,
+then run: python3 eval.py <name>. Prints the tokens used at the end.
 """
 import argparse
 import datetime
@@ -26,6 +27,8 @@ import sys
 import urllib.request
 
 HERE = pathlib.Path(__file__).parent
+# Bump when the prompt, tools or kriterien.md change, so stored assessments of older versions stay separate.
+VERSION = "v3"
 MAX_STEPS = 8
 LABELS = ["passt", "quereinstieg", "grenzfall", "weg", "ungelesen"]
 
@@ -97,7 +100,14 @@ def chat(messages):
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {os.environ['LLM_API_KEY']}"},
     )
     with urllib.request.urlopen(req, timeout=120) as resp:
-        return json.load(resp)["choices"][0]["message"]
+        data = json.load(resp)
+    for k, v in data.get("usage", {}).items():
+        if isinstance(v, int):
+            USAGE[k] = USAGE.get(k, 0) + v
+    return data["choices"][0]["message"]
+
+
+USAGE = {}  # summed token counts as reported by the API (field names vary by provider)
 
 
 def run_tool(name, args, ctx):
@@ -195,7 +205,7 @@ def selfcheck():
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("ids", nargs="*")
-    p.add_argument("--bewerter", default="agent-v3")
+    p.add_argument("--bewerter")
     p.add_argument("--offen", action="store_true")
     p.add_argument("--limit", type=int)
     p.add_argument("--selfcheck", action="store_true")
@@ -205,21 +215,24 @@ def main():
         print("ok")
         return
     load_env()
+    bewerter = a.bewerter or f"agent-{VERSION}-{os.environ['LLM_MODEL']}"
     home = pathlib.Path.home()
     con = sqlite3.connect(os.environ.get("JOBSUCHE_DB", home / "Bewerbungen/jobsuche/jobsuche.db"))
     ctx = {"con": con, "lebenslauf": lebenslauf_text(
         os.environ.get("LEBENSLAUF_PDF", home / "Bewerbungen/template/ll/Lebenslauf.pdf")),
         "kriterien": (HERE / "kriterien.md").read_text(encoding="utf-8")}
     if a.offen:
-        done = {r[0] for r in con.execute("SELECT stelle_id FROM bewertungen WHERE bewerter = ?", (a.bewerter,))}
+        done = {r[0] for r in con.execute("SELECT stelle_id FROM bewertungen WHERE bewerter = ?", (bewerter,))}
         ids = [r[0] for r in con.execute(OFFEN_SQL) if r[6] and r[0] not in done]
     else:
         ids = a.ids or [r[0] for r in con.execute("SELECT id FROM stellen WHERE entscheidung IS NOT NULL"
             " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL")]
+    print(f"Bewerter: {bewerter}, {len(ids[:a.limit])} Stellen")
     for sid in ids[:a.limit]:
         r = assess(sid, ctx)
-        save(con, sid, a.bewerter, r)
+        save(con, sid, bewerter, r)
         print(f"{r['einschaetzung']:12} {sid}")
+    print("Tokens:", ", ".join(f"{k} {v}" for k, v in USAGE.items()) or "keine Angabe der API")
 
 
 if __name__ == "__main__":

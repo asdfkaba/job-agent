@@ -24,7 +24,7 @@ Needs `pdftotext` (poppler) for the CV. Paths: `JOBSUCHE_DB`, `LEBENSLAUF_PDF` (
 ```sh
 python3 agent.py --offen                  # assess open postings (stored, hidden in the UI until you decide)
 .venv/bin/uvicorn server:app --host 127.0.0.1 --port 8000   # decide at http://127.0.0.1:8000
-python3 eval.py agent-v3                  # compare with your decisions
+python3 eval.py agent-v3-deepseek-flash   # rater name = agent-<VERSION>-<LLM_MODEL>, printed by agent.py
 ```
 
 Or the UI in Docker (mount the DB's folder, not the file, so SQLite's journal stays next to it):
