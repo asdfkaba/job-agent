@@ -1,0 +1,6 @@
+*.db
+__pycache__/
+.env
+# private notes on applications
+job-agent-projektplan.md
+kriterien.md
