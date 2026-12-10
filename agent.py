@@ -10,9 +10,10 @@ Talks to any OpenAI-compatible /chat/completions endpoint (no SDK). Config via e
 Criteria (what the applicant wants and does not want): kriterien.md next to this script.
 
 Usage:
-  python3 agent.py [--bewerter agent-v2] [--limit N] [stelle_id ...]   # default: the eval set (decision, text, no duplicate)
+  python3 agent.py [--bewerter agent-v3] [--limit N] [stelle_id ...]   # default: the eval set (decision, text, no duplicate)
+  python3 agent.py --offen      # open postings (as shown in the web UI) not yet assessed by --bewerter
   python3 agent.py --selfcheck
-Results go to table bewertungen (bewerter = --bewerter); then run: python3 eval.py agent-v2
+Results go to table bewertungen (bewerter = --bewerter); then run: python3 eval.py agent-v3
 """
 import argparse
 import datetime
@@ -27,6 +28,17 @@ import urllib.request
 HERE = pathlib.Path(__file__).parent
 MAX_STEPS = 8
 LABELS = ["passt", "quereinstieg", "grenzfall", "weg", "ungelesen"]
+
+# Postings waiting for the user's decision: not decided, not a duplicate, and not dropped by the
+# /jobsuche pre-filter (latest claude-jobsuche assessment 'weg'). Shared with server.py.
+OFFEN_SQL = """
+SELECT s.id, s.firma, s.titel, s.ort, s.frist, s.url, s.anzeige_text FROM stellen s
+WHERE s.entscheidung IS NULL AND s.duplikat_von IS NULL
+  AND COALESCE((SELECT b.einschaetzung FROM bewertungen b
+                WHERE b.stelle_id = s.id AND b.bewerter = 'claude-jobsuche'
+                ORDER BY b.gelesen DESC, b.datum DESC, b.rowid DESC LIMIT 1), '') != 'weg'
+ORDER BY s.gesehen_am DESC, s.id
+"""
 
 SYSTEM = """Du bewertest Stellenanzeigen für einen Bewerber anhand seines Lebenslaufs und seiner Kriterien.
 Lies immer zuerst Lebenslauf, Kriterien und Anzeige mit den Tools, bevor du urteilst.
@@ -180,7 +192,8 @@ def selfcheck():
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("ids", nargs="*")
-    p.add_argument("--bewerter", default="agent-v2")
+    p.add_argument("--bewerter", default="agent-v3")
+    p.add_argument("--offen", action="store_true")
     p.add_argument("--limit", type=int)
     p.add_argument("--selfcheck", action="store_true")
     a = p.parse_args()
@@ -194,8 +207,12 @@ def main():
     ctx = {"con": con, "lebenslauf": lebenslauf_text(
         os.environ.get("LEBENSLAUF_PDF", home / "Bewerbungen/template/ll/Lebenslauf.pdf")),
         "kriterien": (HERE / "kriterien.md").read_text(encoding="utf-8")}
-    ids = a.ids or [r[0] for r in con.execute("SELECT id FROM stellen WHERE entscheidung IS NOT NULL"
-        " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL")]
+    if a.offen:
+        done = {r[0] for r in con.execute("SELECT stelle_id FROM bewertungen WHERE bewerter = ?", (a.bewerter,))}
+        ids = [r[0] for r in con.execute(OFFEN_SQL) if r[6] and r[0] not in done]
+    else:
+        ids = a.ids or [r[0] for r in con.execute("SELECT id FROM stellen WHERE entscheidung IS NOT NULL"
+            " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL")]
     for sid in ids[:a.limit]:
         r = assess(sid, ctx)
         save(con, sid, a.bewerter, r)

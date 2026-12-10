@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job-Agent – Entscheiden</title>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; color: #222; }
+  main { display: grid; grid-template-columns: 20rem 1fr; height: 100vh; }
+  nav { border-right: 1px solid #ddd; overflow-y: auto; }
+  nav button { display: block; width: 100%; text-align: left; padding: .6rem 1rem; border: 0;
+               border-bottom: 1px solid #eee; background: none; font: inherit; cursor: pointer; }
+  nav button[aria-current="true"] { background: #eef3ff; }
+  nav small, .meta { color: #666; }
+  section { overflow-y: auto; padding: 1rem 2rem; }
+  .text { white-space: pre-wrap; background: #fafafa; border: 1px solid #eee; padding: 1rem; }
+  .actions { position: sticky; top: 0; background: #fff; padding: .5rem 0; display: flex; gap: .5rem; }
+  .actions input { flex: 1; font: inherit; padding: .3rem; }
+  .actions button { font: inherit; padding: .3rem .8rem; }
+  .bewertung { border-left: 3px solid #88a; padding-left: .8rem; margin: .8rem 0; }
+  .fehler { color: #b00; }
+</style>
+</head>
+<body>
+<div id="app">
+  <main>
+    <nav aria-label="Offene Stellen">
+      <p v-if="!offen.length" style="padding: 0 1rem">Keine offenen Stellen.</p>
+      <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
+        {{ s.titel }}<br><small>{{ s.firma }} · {{ s.ort }}</small>
+      </button>
+    </nav>
+    <section>
+      <p v-if="fehler" class="fehler" role="alert">{{ fehler }}</p>
+      <template v-if="ergebnis">
+        <h1>Entschieden: {{ ergebnis.entscheidung }}</h1>
+        <p class="meta">{{ ergebnis.stelle.titel }} – {{ ergebnis.stelle.firma }}</p>
+        <h2>Einschätzungen</h2>
+        <p v-if="!ergebnis.bewertungen.length">Noch keine Einschätzung vorhanden.</p>
+        <div v-for="b in ergebnis.bewertungen" class="bewertung">
+          <strong>{{ b.bewerter }}: {{ b.einschaetzung }}</strong>
+          <span class="meta"> · {{ b.datum }}{{ b.gelesen ? '' : ' · nur nach Titel' }}</span>
+          <div>{{ b.begruendung }}</div>
+        </div>
+        <button @click="ergebnis = null">Weiter</button>
+      </template>
+      <template v-else-if="aktiv">
+        <h1>{{ aktiv.titel }}</h1>
+        <p class="meta">
+          {{ aktiv.firma }} · {{ aktiv.ort }}<span v-if="aktiv.frist"> · Frist {{ aktiv.frist }}</span>
+          <span v-if="aktiv.url"> · <a :href="aktiv.url" target="_blank" rel="noopener noreferrer">Anzeige öffnen</a></span>
+        </p>
+        <div class="actions">
+          <input v-model="grund" placeholder="Grund (optional, bei Ablehnung hilfreich)" aria-label="Grund">
+          <button @click="entscheiden('bewerben')">Bewerben</button>
+          <button @click="entscheiden('vormerken')">Vormerken</button>
+          <button @click="entscheiden('nichts')">Ablehnen</button>
+        </div>
+        <div v-if="aktiv.anzeige_text" class="text">{{ aktiv.anzeige_text }}</div>
+        <p v-else>Kein Anzeigentext gespeichert – bitte über den Link lesen.</p>
+      </template>
+      <p v-else>Links eine Stelle wählen.</p>
+    </section>
+  </main>
+</div>
+<script>
+Vue.createApp({
+  data: () => ({ offen: [], aktiv: null, grund: "", ergebnis: null, fehler: "" }),
+  async mounted() { await this.laden(); },
+  methods: {
+    async laden() {
+      const r = await fetch("/api/offen");
+      this.offen = await r.json();
+    },
+    waehlen(s) { this.aktiv = s; this.grund = ""; this.ergebnis = null; this.fehler = ""; },
+    async entscheiden(entscheidung) {
+      const s = this.aktiv;
+      const r = await fetch(`/api/stellen/${encodeURIComponent(s.id)}/entscheidung`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entscheidung, grund: this.grund }),
+      });
+      if (!r.ok) { this.fehler = `Speichern fehlgeschlagen (${r.status})`; return; }
+      this.ergebnis = { entscheidung, stelle: s, bewertungen: await r.json() };
+      this.aktiv = null;
+      await this.laden();
+    },
+  },
+}).mount("#app");
+</script>
+</body>
+</html>

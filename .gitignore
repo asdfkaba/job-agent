@@ -4,3 +4,4 @@ __pycache__/
 # private notes on applications
 job-agent-projektplan.md
 kriterien.md
+.venv/
