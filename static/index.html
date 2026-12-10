@@ -58,7 +58,7 @@
           <span v-if="aktiv.url"> · <a :href="aktiv.url" target="_blank" rel="noopener noreferrer">Anzeige öffnen</a></span>
         </p>
         <div class="actions">
-          <input v-model="grund" placeholder="Grund (optional, bei Ablehnung hilfreich)" aria-label="Grund">
+          <input ref="grund" v-model="grund" placeholder="Grund (Pflicht beim Ablehnen, z. B. „nur Frontend“)" aria-label="Grund">
           <button @click="entscheiden('bewerben')">Bewerben</button>
           <button @click="entscheiden('vormerken')">Vormerken</button>
           <button @click="entscheiden('nichts')">Ablehnen</button>
@@ -82,6 +82,12 @@ Vue.createApp({
     waehlen(s) { this.aktiv = s; this.grund = ""; this.ergebnis = null; this.fehler = ""; },
     async entscheiden(entscheidung) {
       const s = this.aktiv;
+      if (entscheidung === "nichts" && !this.grund.trim()) {
+        this.fehler = "Bitte einen Grund für die Ablehnung angeben.";
+        this.$refs.grund.focus();
+        return;
+      }
+      this.fehler = "";
       const r = await fetch(`/api/stellen/${encodeURIComponent(s.id)}/entscheidung`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entscheidung, grund: this.grund }),

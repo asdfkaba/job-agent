@@ -46,6 +46,8 @@ def offen(aussortiert: bool = False):
 @app.post("/api/stellen/{stelle_id:path}/entscheidung")
 def entscheiden(stelle_id: str, e: Entscheidung):
     grund = (e.grund or "").strip() or None
+    if e.entscheidung == "nichts" and not grund:
+        raise HTTPException(422, "Ablehnen braucht einen Grund")  # reasons feed kriterien.md and later RAG
     with db() as con:
         # Same semantics as jobsuche/db.py decide(); duplicates of the posting get the same decision.
         cur = con.execute(
