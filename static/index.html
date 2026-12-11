@@ -27,13 +27,16 @@
 <div id="app">
   <main>
     <nav aria-label="Stellen">
-      <label class="umschalter">
-        <input type="checkbox" v-model="aussortiert" @change="aktiv = null; ergebnis = null; laden()">
-        Aussortierte zeigen (Stichprobe des Vorfilters)
+      <label class="umschalter">Ansicht
+        <select v-model="ansicht" @change="aktiv = null; ergebnis = null; laden()">
+          <option value="offen">Offen</option>
+          <option value="aussortiert">Aussortiert (Stichprobe des Vorfilters)</option>
+          <option value="ohne_grund">Entschieden, ohne Grund</option>
+        </select>
       </label>
-      <p v-if="!offen.length" style="padding: 0 1rem">{{ aussortiert ? "Keine aussortierten Stellen." : "Keine offenen Stellen." }}</p>
+      <p v-if="!offen.length" style="padding: 0 1rem">Keine Stellen in dieser Ansicht.</p>
       <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
-        {{ s.titel }}<br><small>{{ s.firma }} · {{ s.ort }}</small>
+        {{ s.titel }}<br><small>{{ s.firma }} · {{ s.ort }}<span v-if="s.entscheidung"> · {{ s.entscheidung }}</span></small>
       </button>
     </nav>
     <section>
@@ -51,7 +54,8 @@
         <button @click="ergebnis = null">Weiter</button>
       </template>
       <template v-else-if="aktiv">
-        <p v-if="aussortiert" class="meta">Vom Vorfilter aussortiert. Ablehnen bestätigt das, Bewerben/Vormerken holt die Stelle zurück.</p>
+        <p v-if="ansicht === 'aussortiert'" class="meta">Vom Vorfilter aussortiert. Ablehnen bestätigt das, Bewerben/Vormerken holt die Stelle zurück.</p>
+        <p v-if="ansicht === 'ohne_grund'" class="meta">Bisher entschieden: <strong>{{ aktiv.entscheidung }}</strong>, ohne Grund. Grund eintragen und dieselbe (oder eine neue) Entscheidung klicken.</p>
         <h1>{{ aktiv.titel }}</h1>
         <p class="meta">
           {{ aktiv.firma }} · {{ aktiv.ort }}<span v-if="aktiv.frist"> · Frist {{ aktiv.frist }}</span>
@@ -72,11 +76,11 @@
 </div>
 <script>
 Vue.createApp({
-  data: () => ({ offen: [], aussortiert: false, aktiv: null, grund: "", ergebnis: null, fehler: "" }),
+  data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "" }),
   async mounted() { await this.laden(); },
   methods: {
     async laden() {
-      const r = await fetch(`/api/offen?aussortiert=${this.aussortiert}`);
+      const r = await fetch(`/api/offen?ansicht=${this.ansicht}`);
       this.offen = await r.json();
     },
     waehlen(s) { this.aktiv = s; this.grund = ""; this.ergebnis = null; this.fehler = ""; },

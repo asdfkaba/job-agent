@@ -36,11 +36,20 @@ def index():
     return FileResponse(HERE / "static/index.html")
 
 
+# Decided postings without a reason, to add one later (reasons feed the agent's memory).
+OHNE_GRUND_SQL = """
+SELECT id, firma, titel, ort, frist, url, anzeige_text, entscheidung FROM stellen
+WHERE entscheidung IS NOT NULL AND grund IS NULL AND duplikat_von IS NULL
+ORDER BY CASE entscheidung WHEN 'nichts' THEN 0 WHEN 'vormerken' THEN 1 ELSE 2 END, firma, titel  -- rejections first
+"""
+ANSICHTEN = {"offen": OFFEN_SQL, "aussortiert": AUSSORTIERT_SQL, "ohne_grund": OHNE_GRUND_SQL}
+
+
 @app.get("/api/offen")
-def offen(aussortiert: bool = False):
-    """Open postings; with aussortiert=true the ones the /jobsuche pre-filter dropped (spot check)."""
+def offen(ansicht: Literal["offen", "aussortiert", "ohne_grund"] = "offen"):
+    """Postings for one list: open, dropped by the /jobsuche pre-filter (spot check), or decided without reason."""
     with db() as con:
-        return [dict(r) for r in con.execute(AUSSORTIERT_SQL if aussortiert else OFFEN_SQL)]
+        return [dict(r) for r in con.execute(ANSICHTEN[ansicht])]
 
 
 @app.post("/api/stellen/{stelle_id:path}/entscheidung")
