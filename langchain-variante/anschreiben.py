@@ -36,8 +36,8 @@ HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 import agent as eigen  # noqa: E402  (env loading, CV text without personal data)
 
-# Letter body that fits one page with the template (measured: ~1300 chars with 4 paragraphs and 4 address lines).
-ZEICHEN = 1250
+# Letter body that fits one page with the template (real drafts with 4 paragraphs: ~1500 chars still fit).
+ZEICHEN = 1400
 
 REGELN = """Du schreibst Anschreiben für einen Bewerber (Softwareentwickler).
 Regeln:
