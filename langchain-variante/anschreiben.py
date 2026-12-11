@@ -88,11 +88,15 @@ def llm(modell):
 
 def strukturiert(modell, schema, messages):
     """Structured answer plus its cost in USD (OpenRouter reports it per request; 0 elsewhere)."""
-    r = llm(modell).with_structured_output(schema, method="function_calling", include_raw=True).invoke(messages)
-    if r["parsed"] is None:  # some models answer in plain text instead of calling the schema tool
+    # tool_choice "auto": some models (e.g. Claude Opus 5.5) reject a forced tool call, so the prompt asks for it instead.
+    (rolle, system), *rest = messages
+    messages = [(rolle, f"{system}\n\nGib das Ergebnis ausschließlich über das Tool {schema.__name__} ab."), *rest]
+    raw = llm(modell).bind_tools([schema], tool_choice="auto").invoke(messages)
+    aufrufe = [c for c in raw.tool_calls if c["name"] == schema.__name__]
+    if not aufrufe:  # the model answered in plain text
         raise RuntimeError(f"{modell} hat kein strukturiertes Ergebnis geliefert; erneut versuchen oder anderes Modell wählen")
-    usd = (r["raw"].response_metadata.get("token_usage") or {}).get("cost") or 0.0
-    return r["parsed"], usd
+    usd = (raw.response_metadata.get("token_usage") or {}).get("cost") or 0.0
+    return schema(**aufrufe[0]["args"]), usd
 
 
 def tex(s):
