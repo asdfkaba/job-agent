@@ -35,8 +35,8 @@
   .chip.vormerken, .chip.offen { background: var(--warn-soft); color: #8a5d05; }
   .chip.arbeit { background: var(--brand-soft); color: #4040b0; }
   .chip.nichts { background: var(--bad-soft); color: #a32a40; }
-  section { overflow-y: auto; padding: 2rem 2.5rem; }
-  .inhalt { max-width: 56rem; margin: 0 auto; }
+  section { overflow-y: auto; padding: 2rem 2rem; }
+  .inhalt { max-width: 100rem; margin: 0 auto; }
   h1 { font-size: 1.6rem; line-height: 1.25; margin: .2rem 0 .3rem; }
   h2 { font-size: 1.15rem; margin: 0 0 .8rem; }
   h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 1.2rem 0 .3rem; }
@@ -70,7 +70,7 @@
   .dateien { list-style: none; padding: 0; display: grid; gap: .4rem; }
   .dateien a { display: block; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; text-decoration: none; }
   .dateien a::before { content: "📄 "; }
-  .pdf { width: 100%; height: 80vh; border: 1px solid var(--line); border-radius: 10px; margin-top: 1rem; background: #fff; }
+  .pdf { width: 100%; height: 95vh; border: 1px solid var(--line); border-radius: 10px; margin-top: 1rem; background: #fff; }
   details { margin-top: 1rem; }
   summary { cursor: pointer; color: var(--brand); font-weight: 600; }
   .frueher { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; }
@@ -176,7 +176,7 @@
             <p v-if="az.schritt === 'laeuft'" class="laeuft">Ein Schritt läuft gerade (z. B. in einem anderen Tab) …</p>
             <p v-if="vorschauUrl && vorschauSeiten > 1 && az.schritt === 'pruefen'" class="fehler">
               Das Anschreiben hat {{ vorschauSeiten }} Seiten – kürzen (oder „Überarbeiten“ mit „auf eine Seite kürzen“).</p>
-            <iframe v-if="vorschauUrl && az.schritt === 'pruefen'" :src="vorschauUrl" class="pdf" title="PDF-Vorschau des Anschreibens"></iframe>
+            <iframe v-if="vorschauUrl && az.schritt === 'pruefen'" :src="vorschauUrl + '#view=FitH'" class="pdf" title="PDF-Vorschau des Anschreibens"></iframe>
             <details v-if="az.entwuerfe.length > 1 && az.schritt === 'pruefen'">
               <summary>Frühere Entwürfe ({{ az.entwuerfe.length - 1 }})</summary>
               <div v-for="(e, i) in az.entwuerfe.slice(0, -1)" class="frueher">
@@ -198,7 +198,7 @@
                 </li>
               </ul>
               <p v-else><a :href="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" target="_blank">Bewerbungsmappe öffnen</a></p>
-              <iframe :src="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" class="pdf" title="Bewerbungsmappe"></iframe>
+              <iframe :src="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf#view=FitH`" class="pdf" title="Bewerbungsmappe"></iframe>
               <p class="meta">Den Taskz-Task legt der /jobsuche-Skill bei „fertig“ an.</p>
             </template>
           </template>
