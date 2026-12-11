@@ -166,7 +166,8 @@
                 <label>Betreff <input v-model="bearbeitet.betreff"></label>
                 <label>Anrede <input v-model="bearbeitet.anrede"></label>
                 <label>Text (Absätze durch Leerzeile getrennt) <textarea v-model="bearbeitet.text" class="brieftext" aria-describedby="zaehler"></textarea></label>
-                <p id="zaehler" class="zaehler" :class="{ zuviel: zeichen > zeichenlimit }">{{ zeichen.toLocaleString("de-DE") }} / {{ zeichenlimit.toLocaleString("de-DE") }} Zeichen<span v-if="zeichen > zeichenlimit"> – passt vermutlich nicht auf eine Seite</span></p>
+                <p id="zaehler" class="zaehler" :class="{ zuviel: seiten > 1 }" aria-live="polite">{{ zeichen.toLocaleString("de-DE") }} Zeichen ·
+                  {{ seiten === null ? "Seitenzahl wird geprüft …" : seiten === 1 ? "passt auf eine Seite ✓" : `${seiten} Seiten – zu lang` }}</p>
               </div>
               <label for="wunsch">Änderungswunsch</label>
               <textarea id="wunsch" v-model="text" placeholder="z. B. „zweiten Absatz kürzen, Kubernetes-Projekt erwähnen“ – oder oben direkt im Text ändern"></textarea>
@@ -228,8 +229,15 @@
 <script>
 Vue.createApp({
   data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "",
-                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0, vorschauLaeuft: false, zeichenlimit: 1250 }),
+                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0, vorschauLaeuft: false, seiten: null, seitenTimer: null }),
   watch: {
+    bearbeitet: {  // real page count from a LaTeX build, shortly after the last change
+      deep: true,
+      handler(b) {
+        clearTimeout(this.seitenTimer); this.seiten = null;
+        if (b) this.seitenTimer = setTimeout(() => this.seitenPruefen(), 1200);
+      },
+    },
     az(z) {  // fresh editable copy of the latest draft
       if (this.vorschauUrl) { URL.revokeObjectURL(this.vorschauUrl); this.vorschauUrl = null; }
       const e = z?.entwuerfe?.length ? z.entwuerfe[z.entwuerfe.length - 1].entwurf : null;
@@ -238,7 +246,7 @@ Vue.createApp({
     },
   },
   computed: {
-    zeichen() {  // like the server: paragraphs joined by a space
+    zeichen() {  // paragraphs joined by a space
       return this.bearbeitet ? this.bearbeiteterEntwurf().absaetze.join(" ").length : 0;
     },
     entwurf() { return this.az.entwuerfe[this.az.entwuerfe.length - 1]; },
@@ -249,7 +257,6 @@ Vue.createApp({
   },
   async mounted() {
     await this.laden();
-    fetch("/api/zeichenlimit").then(r => r.json()).then(n => { this.zeichenlimit = n; });
     const r = await fetch("/api/modelle");
     if (r.ok) { const d = await r.json(); this.modelle = d.modelle; this.modell = d.standard; }
   },
@@ -273,6 +280,12 @@ Vue.createApp({
       this.bearbeitet = { empfaenger: e.empfaenger.join("\n"), betreff: e.betreff, anrede: e.anrede,
                           text: e.absaetze.join("\n\n") };
       this.$nextTick(() => document.querySelector(".brief")?.scrollIntoView({ behavior: "smooth" }));
+    },
+    async seitenPruefen() {
+      const entwurf = this.bearbeiteterEntwurf();
+      const r = await fetch("/api/vorschau", { method: "POST", headers: { "Content-Type": "application/json" },
+                                               body: JSON.stringify(entwurf) });
+      if (r.ok && JSON.stringify(entwurf) === JSON.stringify(this.bearbeiteterEntwurf())) this.seiten = Number(r.headers.get("X-Seiten"));
     },
     async vorschauZeigen(entwurf = this.bearbeiteterEntwurf()) {
       this.fehler = ""; this.vorschauLaeuft = true;
