@@ -142,6 +142,7 @@
         <p class="meta">
           {{ aktiv.firma }}<span v-if="aktiv.ort"> · {{ aktiv.ort }}</span><span v-if="aktiv.frist"> · Frist {{ aktiv.frist }}</span>
           <span v-if="aktiv.url"> · <a :href="aktiv.url" target="_blank" rel="noopener noreferrer">Anzeige öffnen</a></span>
+          <span v-else> · <a :href="suche(aktiv)" target="_blank" rel="noopener noreferrer">Anzeige suchen</a></span>
         </p>
         <div v-if="ansicht === 'bewerben'" class="anschreiben karte" aria-live="polite">
           <h2>Anschreiben <small v-if="az && az.kosten_usd" class="meta" style="font-weight:400">· bisher {{ cent(az.kosten_usd) }}</small></h2>
@@ -232,7 +233,8 @@
         </div>
         <div v-if="aktiv.anzeige_text && istMarkdown(aktiv.anzeige_text)" class="text markdown" v-html="markdown(aktiv.anzeige_text)"></div>
         <div v-else-if="aktiv.anzeige_text" class="text">{{ aktiv.anzeige_text }}</div>
-        <p v-else>Kein Anzeigentext gespeichert – bitte über den Link lesen.</p>
+        <p v-else-if="aktiv.url">Kein Anzeigentext gespeichert, bitte über „Anzeige öffnen“ lesen.</p>
+        <p v-else>Weder Text noch Link gespeichert (Stelle nur aus einer Job-Mail bekannt), bitte über „Anzeige suchen“ finden.</p>
       </template>
       <p v-else class="leer">Links eine Stelle wählen.</p>
     </div></section>
@@ -355,6 +357,9 @@ Vue.createApp({
     markdown(t) {  // posting text comes from the web: sanitize, links open in a new tab
       const html = DOMPurify.sanitize(marked.parse(t, { breaks: true }));
       return html.replaceAll("<a ", '<a target="_blank" rel="noopener noreferrer" ');
+    },
+    suche(s) {  // postings known only from a job mail (tracking links are never stored)
+      return "https://www.google.com/search?q=" + encodeURIComponent(`"${s.firma}" ${s.titel} Stellenanzeige`);
     },
     datum(iso) { return new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }); },
     async abschicken() {
