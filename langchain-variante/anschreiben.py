@@ -67,7 +67,8 @@ class Zustand(TypedDict, total=False):
     modell: str
     analyse: dict
     antworten: str
-    entwuerfe: list[dict]  # every draft with the model that wrote it
+    entwuerfe: list[dict]  # every draft with the model that wrote it and its cost
+    kosten: list[dict]  # every model call: schritt, modell, usd
     wunsch: str
     freigegeben: bool
     pdf: str
@@ -83,10 +84,12 @@ def llm(modell):
 
 
 def strukturiert(modell, schema, messages):
-    r = llm(modell).with_structured_output(schema, method="function_calling").invoke(messages)
-    if r is None:  # some models answer in plain text instead of calling the schema tool
+    """Structured answer plus its cost in USD (OpenRouter reports it per request; 0 elsewhere)."""
+    r = llm(modell).with_structured_output(schema, method="function_calling", include_raw=True).invoke(messages)
+    if r["parsed"] is None:  # some models answer in plain text instead of calling the schema tool
         raise RuntimeError(f"{modell} hat kein strukturiertes Ergebnis geliefert; erneut versuchen oder anderes Modell wählen")
-    return r
+    usd = (r["raw"].response_metadata.get("token_usage") or {}).get("cost") or 0.0
+    return r["parsed"], usd
 
 
 def tex(s):
@@ -122,11 +125,12 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
 
     def analysieren(z: Zustand):
         firma, titel, text = stelle(z["stelle_id"])
-        a = strukturiert(z["modell"], Analyse, [
+        a, usd = strukturiert(z["modell"], Analyse, [
             ("system", regeln),
             ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
                      "Analysiere die Passung und stelle die Fragen, die du für ein gutes Anschreiben brauchst.")])
-        return {"analyse": a.model_dump()}
+        return {"analyse": a.model_dump(),
+                "kosten": z.get("kosten", []) + [{"schritt": "analyse", "modell": z["modell"], "usd": usd}]}
 
     def fragen(z: Zustand):
         antwort = interrupt({"schritt": "fragen", "analyse": z["analyse"]})
@@ -137,17 +141,23 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
         bisher = z.get("entwuerfe", [])
         auftrag = (f"Bisheriger Entwurf:\n{bisher[-1]['entwurf']}\n\nÄnderungswunsch: {z['wunsch']}"
                    if bisher else "Schreibe den Entwurf.")
-        e = strukturiert(z["modell"], Entwurf, [
+        e, usd = strukturiert(z["modell"], Entwurf, [
             ("system", regeln),
             ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
                      f"Analyse: {z['analyse']}\n\nAntworten des Bewerbers: {z['antworten']}\n\n{auftrag}")])
-        return {"entwuerfe": bisher + [{"modell": z["modell"], "entwurf": e.model_dump()}]}
+        return {"entwuerfe": bisher + [{"modell": z["modell"], "usd": usd, "entwurf": e.model_dump()}],
+                "kosten": z.get("kosten", []) + [{"schritt": "entwurf", "modell": z["modell"], "usd": usd}]}
 
     def pruefen(z: Zustand):
         antwort = interrupt({"schritt": "pruefen", "entwurf": z["entwuerfe"][-1]})
+        neu = {}
+        if antwort.get("entwurf"):  # edited by hand in the UI: becomes the latest draft
+            von_hand = Entwurf(**antwort["entwurf"]).model_dump()
+            if von_hand != z["entwuerfe"][-1]["entwurf"]:
+                neu["entwuerfe"] = z["entwuerfe"] + [{"modell": "von Hand", "usd": 0.0, "entwurf": von_hand}]
         if antwort["aktion"] == "freigeben":
-            return {"freigegeben": True}
-        return {"freigegeben": False, "wunsch": antwort["text"], "modell": antwort.get("modell") or z["modell"]}
+            return {**neu, "freigegeben": True}
+        return {**neu, "freigegeben": False, "wunsch": antwort["text"], "modell": antwort.get("modell") or z["modell"]}
 
     def bauen(z: Zustand):
         ordner = pathlib.Path(z["ordner"])
@@ -198,7 +208,7 @@ class FalscherSchritt(ValueError):
     pass
 
 
-def ausfuehren(graph, stelle_id, aktion, text=None, modell=None):
+def ausfuehren(graph, stelle_id, aktion, text=None, modell=None, entwurf=None):
     """One user action; the graph runs until its next pause (or raises, leaving the failed step to retry)."""
     cfg = {"configurable": {"thread_id": stelle_id}}
     schritt = zustand(graph, stelle_id)["schritt"]
@@ -209,9 +219,9 @@ def ausfuehren(graph, stelle_id, aktion, text=None, modell=None):
     elif aktion == "antworten":
         graph.invoke(Command(resume={"text": text, "modell": modell}), cfg)
     elif aktion == "ueberarbeiten":
-        graph.invoke(Command(resume={"aktion": "ueberarbeiten", "text": text, "modell": modell}), cfg)
+        graph.invoke(Command(resume={"aktion": "ueberarbeiten", "text": text, "modell": modell, "entwurf": entwurf}), cfg)
     elif aktion == "freigeben":
-        graph.invoke(Command(resume={"aktion": "freigeben"}), cfg)
+        graph.invoke(Command(resume={"aktion": "freigeben", "entwurf": entwurf}), cfg)
     elif aktion == "weiter":
         if modell:
             graph.update_state(cfg, {"modell": modell})
@@ -231,7 +241,8 @@ def zustand(graph, stelle_id):
     else:
         schritt = "fehler" if s.next else "fertig"
     return {"schritt": schritt, "modell": v.get("modell"), "analyse": v.get("analyse"),
-            "entwuerfe": v.get("entwuerfe", []), "ordner": v.get("ordner"), "pdf": v.get("pdf")}
+            "entwuerfe": v.get("entwuerfe", []), "ordner": v.get("ordner"), "pdf": v.get("pdf"),
+            "kosten_usd": sum(k["usd"] for k in v.get("kosten", []))}
 
 
 def ausgeben(z):
@@ -290,13 +301,14 @@ def selfcheck():
             ausfuehren(graph, "s1", "antworten", "weil Python", "m2")
             assert zustand(graph, "s1")["schritt"] == "pruefen"
             ausfuehren(graph, "s1", "ueberarbeiten", "kürzer")
-            ausfuehren(graph, "s1", "freigeben")
+            von_hand = {**zustand(graph, "s1")["entwuerfe"][-1]["entwurf"], "absaetze": ["Kürzer.", "Von Hand."]}
+            ausfuehren(graph, "s1", "freigeben", entwurf=von_hand)
             z = zustand(graph, "s1")
-            assert z["schritt"] == "fertig" and z["pdf"].endswith(".pdf")
-            assert [e["modell"] for e in z["entwuerfe"]] == ["m2", "m2"] and z["entwuerfe"][-1]["entwurf"]["absaetze"] == ["Kürzer."]
+            assert z["schritt"] == "fertig" and z["pdf"].endswith(".pdf") and z["kosten_usd"] == 0.0
+            assert [e["modell"] for e in z["entwuerfe"]] == ["m2", "m2", "von Hand"], z["entwuerfe"]
             ordner = bew / "foo-gmbh-python-dev-m-w-d"
             assert (ordner / "bewerbungsmappe_max_muster.pdf").exists()
-            assert "Kürzer." in (ordner / "anschreiben/main.tex").read_text()
+            assert "Kürzer.\n\nVon Hand." in (ordner / "anschreiben/main.tex").read_text()
             assert (bew / "template/anschreiben/main.tex").read_text() == vorlage  # template untouched
             assert con.execute("SELECT bewerbung_ordner FROM stellen").fetchone()[0] == ordner.name
 

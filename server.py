@@ -96,6 +96,7 @@ def bewertungen(stelle_id, con):
 # --- Cover-letter workflow (langchain-variante/anschreiben.py) ---
 
 LOCK = threading.Lock()  # one workflow step at a time; steps take 10-60 s and share one DB connection
+LAUFEND = set()  # stelle ids with a step in progress; the checkpoint alone looks like a failed step meanwhile
 
 
 @functools.cache
@@ -108,6 +109,7 @@ class Schritt(BaseModel):
     aktion: Literal["start", "antworten", "ueberarbeiten", "freigeben", "weiter"]
     text: str | None = None
     modell: str | None = None
+    entwurf: anschreiben.Entwurf | None = None  # draft edited by hand (ueberarbeiten, freigeben)
 
 
 @app.get("/api/anschreiben/{stelle_id:path}/pdf")
@@ -120,21 +122,28 @@ def anschreiben_pdf(stelle_id: str):
 
 @app.get("/api/anschreiben/{stelle_id:path}")
 def anschreiben_zustand(stelle_id: str):
-    return anschreiben.zustand(graph(), stelle_id)
+    z = anschreiben.zustand(graph(), stelle_id)
+    if stelle_id in LAUFEND:
+        z["schritt"] = "laeuft"
+    return z
 
 
 @app.post("/api/anschreiben/{stelle_id:path}")
 def anschreiben_schritt(stelle_id: str, s: Schritt):
     if s.aktion in ("antworten", "ueberarbeiten") and not (s.text or "").strip():
         raise HTTPException(422, "Text fehlt")
-    with LOCK:
-        try:
-            anschreiben.ausfuehren(graph(), stelle_id, s.aktion, s.text, s.modell)
-        except anschreiben.FalscherSchritt as e:
-            raise HTTPException(409, str(e))
-        except Exception as e:  # the step stays retryable via "weiter"; show the cause instead of a bare 500
-            raise HTTPException(502, f"{type(e).__name__}: {str(e)[:300]}")
-        return anschreiben.zustand(graph(), stelle_id)
+    LAUFEND.add(stelle_id)
+    try:
+        with LOCK:
+            anschreiben.ausfuehren(graph(), stelle_id, s.aktion, s.text, s.modell,
+                                   s.entwurf.model_dump() if s.entwurf else None)
+            return anschreiben.zustand(graph(), stelle_id)
+    except anschreiben.FalscherSchritt as e:
+        raise HTTPException(409, str(e))
+    except Exception as e:  # the step stays retryable via "weiter"; show the cause instead of a bare 500
+        raise HTTPException(502, f"{type(e).__name__}: {str(e)[:300]}")
+    finally:
+        LAUFEND.discard(stelle_id)
 
 
 @app.get("/api/modelle")
