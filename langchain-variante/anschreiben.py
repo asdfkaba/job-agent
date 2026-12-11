@@ -59,7 +59,9 @@ Regeln:
 - Ein konkreter Bezug zur Firma oder ihrem Produkt aus der Anzeige, keine allgemeine Begeisterung.
 - Keine Grußformel, keinen Namen und keine Unterschrift schreiben; die stehen in der Vorlage.
 - Die Anrede endet mit Komma, daher beginnt der erste Absatz klein (z. B. „seit drei Jahren …“, „mit Interesse …“);
-  groß bleiben nur Substantive und die Höflichkeitsform (Sie, Ihr).""".replace("{ZEICHEN}", str(ZEICHEN))
+  groß bleiben nur Substantive und die Höflichkeitsform (Sie, Ihr). Alle weiteren Absätze beginnen normal groß.
+- Nicht über den Lebenslauf sprechen („ist in meinem Lebenslauf nicht belegt“): Der Brief ist an die Firma
+  gerichtet, eine Lücke heißt dort „damit habe ich noch nicht gearbeitet“.""".replace("{ZEICHEN}", str(ZEICHEN))
 
 
 class Analyse(BaseModel):
