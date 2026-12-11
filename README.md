@@ -5,6 +5,7 @@ against any OpenAI-compatible `/chat/completions` endpoint (no SDK), and measure
 against the applicant's real decisions.
 
 - `agent.py`: tool-use loop (tools: CV, criteria, ad text; result via a submit tool as JSON).
+- `gedaechtnis.py`: memory of past decisions (local embeddings, similarity search) as an agent tool.
 - `eval.py`: precision/recall of a rater against the decisions in `jobsuche.db`.
 - `server.py` + `static/index.html`: web UI (FastAPI, Vue) to decide on open postings *before*
   seeing any assessment, so new decisions are unbiased eval cases.
@@ -24,7 +25,7 @@ Needs `pdftotext` (poppler) for the CV. Paths: `JOBSUCHE_DB`, `LEBENSLAUF_PDF` (
 ```sh
 python3 agent.py --offen                  # assess open postings (stored, hidden in the UI until you decide)
 .venv/bin/uvicorn server:app --host 127.0.0.1 --port 8000   # decide at http://127.0.0.1:8000
-python3 eval.py agent-v3-deepseek-flash   # rater name = agent-<VERSION>-<LLM_MODEL>, printed by agent.py
+python3 eval.py agent-v5-anforderungen-deepseek-flash   # name = agent-<VERSION>-<EMBED_DARSTELLUNG>-<LLM_MODEL>, printed by agent.py
 ```
 
 Or the UI in Docker (mount the DB's folder, not the file, so SQLite's journal stays next to it):
@@ -36,4 +37,7 @@ docker run -d --restart unless-stopped --name job-agent -p 127.0.0.1:8000:8000 \
 docker build -t job-agent . && docker rm -f job-agent && <run command above>   # after code changes
 ```
 
-Self-checks: `python3 agent.py --selfcheck`, `python3 eval.py --selfcheck`.
+Memory of past decisions (RAG): `gedaechtnis.py` embeds ads with `bge-m3` in a local Ollama
+(`ollama pull bge-m3`); `agent.py` embeds missing ones on start.
+
+Self-checks: `python3 agent.py --selfcheck`, `python3 eval.py --selfcheck`, `python3 gedaechtnis.py --selfcheck`.
