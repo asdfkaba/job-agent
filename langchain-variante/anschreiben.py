@@ -71,6 +71,7 @@ class Zustand(TypedDict, total=False):
     entwuerfe: list[dict]  # every draft with the model that wrote it and its cost
     kosten: list[dict]  # every model call: schritt, modell, usd
     wunsch: str
+    neu: bool  # next draft from scratch, without the previous one
     freigegeben: bool
     pdf: str
     dateien: list[str]  # single PDFs in <ordner>/einreichen/
@@ -143,7 +144,7 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
         firma, titel, text = stelle(z["stelle_id"])
         bisher = z.get("entwuerfe", [])
         auftrag = (f"Bisheriger Entwurf:\n{bisher[-1]['entwurf']}\n\nÄnderungswunsch: {z['wunsch']}"
-                   if bisher else "Schreibe den Entwurf.")
+                   if bisher and not z.get("neu") else "Schreibe den Entwurf.")
         e, usd = strukturiert(z["modell"], Entwurf, [
             ("system", regeln),
             ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
@@ -160,7 +161,8 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
                 neu["entwuerfe"] = z["entwuerfe"] + [{"modell": "von Hand", "usd": 0.0, "entwurf": von_hand}]
         if antwort["aktion"] == "freigeben":
             return {**neu, "freigegeben": True}
-        return {**neu, "freigegeben": False, "wunsch": antwort["text"], "modell": antwort.get("modell") or z["modell"]}
+        return {**neu, "freigegeben": False, "wunsch": antwort.get("text"), "neu": antwort["aktion"] == "neu",
+                "modell": antwort.get("modell") or z["modell"]}
 
     def bauen(z: Zustand):
         ordner = pathlib.Path(z["ordner"])
@@ -232,7 +234,7 @@ def standard_modell():
     return os.environ.get("ANSCHREIBEN_MODEL") or os.environ["LLM_MODEL"]
 
 
-ERLAUBT = {"keiner": {"start"}, "fragen": {"antworten"}, "pruefen": {"ueberarbeiten", "freigeben"},
+ERLAUBT = {"keiner": {"start"}, "fragen": {"antworten"}, "pruefen": {"ueberarbeiten", "neu", "freigeben"},
            "fehler": {"weiter"}, "fertig": set()}
 
 
@@ -252,6 +254,8 @@ def ausfuehren(graph, stelle_id, aktion, text=None, modell=None, entwurf=None):
         graph.invoke(Command(resume={"text": text, "modell": modell}), cfg)
     elif aktion == "ueberarbeiten":
         graph.invoke(Command(resume={"aktion": "ueberarbeiten", "text": text, "modell": modell, "entwurf": entwurf}), cfg)
+    elif aktion == "neu":
+        graph.invoke(Command(resume={"aktion": "neu", "modell": modell}), cfg)
     elif aktion == "freigeben":
         graph.invoke(Command(resume={"aktion": "freigeben", "entwurf": entwurf}), cfg)
     elif aktion == "weiter":
@@ -315,6 +319,7 @@ def selfcheck():
             return self
 
     fake = Fake(messages=iter([antwort("Analyse", analyse), antwort("Entwurf", entwurf),
+                               antwort("Entwurf", {**entwurf, "absaetze": ["Mittel."]}),
                                antwort("Entwurf", {**entwurf, "absaetze": ["Kürzer."]})]))
     global llm
     llm_alt, llm = llm, lambda modell: fake
@@ -337,11 +342,12 @@ def selfcheck():
             ausfuehren(graph, "s1", "antworten", "weil Python", "m2")
             assert zustand(graph, "s1")["schritt"] == "pruefen"
             ausfuehren(graph, "s1", "ueberarbeiten", "kürzer")
+            ausfuehren(graph, "s1", "neu", modell="m3")
             von_hand = {**zustand(graph, "s1")["entwuerfe"][-1]["entwurf"], "absaetze": ["Kürzer.", "Von Hand."]}
             ausfuehren(graph, "s1", "freigeben", entwurf=von_hand)
             z = zustand(graph, "s1")
             assert z["schritt"] == "fertig" and z["pdf"].endswith(".pdf") and z["kosten_usd"] == 0.0
-            assert [e["modell"] for e in z["entwuerfe"]] == ["m2", "m2", "von Hand"], z["entwuerfe"]
+            assert [e["modell"] for e in z["entwuerfe"]] == ["m2", "m2", "m3", "von Hand"], z["entwuerfe"]
             ordner = bew / "foo-gmbh-python-dev-m-w-d"
             assert [pathlib.Path(d).name for d in z["dateien"]] == [
                 "Bewerbungsmappe_Max_Muster.pdf", "Anschreiben_Max_Muster.pdf", "Lebenslauf_Max_Muster.pdf", "Zeugnis_Max_Muster.pdf"]

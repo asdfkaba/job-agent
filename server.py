@@ -113,7 +113,7 @@ def graph():
 
 
 class Schritt(BaseModel):
-    aktion: Literal["start", "antworten", "ueberarbeiten", "freigeben", "weiter"]
+    aktion: Literal["start", "antworten", "ueberarbeiten", "neu", "freigeben", "weiter"]
     text: str | None = None
     modell: str | None = None
     entwurf: anschreiben.Entwurf | None = None  # draft edited by hand (ueberarbeiten, freigeben)
