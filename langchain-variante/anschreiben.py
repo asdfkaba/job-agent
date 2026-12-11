@@ -12,6 +12,7 @@ Terminal usage (from this folder):
   uv run python anschreiben.py weiter <stelle_id> [--modell M]   # retry a step that failed (e.g. API error)
   uv run python anschreiben.py zeigen <stelle_id>
   uv run python anschreiben.py --selfcheck
+Personal rules: ../anschreiben-regeln.md (see ../anschreiben-regeln.example.md).
 Model: LLM_BASE_URL/LLM_API_KEY from ../.env (on OpenRouter with zero data retention enforced);\nANSCHREIBEN_MODEL (else LLM_MODEL) is the default model.
 """
 import argparse
@@ -97,7 +98,7 @@ def main_tex(vorlage, e):
     return s
 
 
-def graph_bauen(con, bewerbungen, lebenslauf):
+def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
     def stelle(sid):
         return con.execute("SELECT firma, titel, anzeige_text FROM stellen WHERE id = ?", (sid,)).fetchone()
 
@@ -114,7 +115,7 @@ def graph_bauen(con, bewerbungen, lebenslauf):
     def analysieren(z: Zustand):
         firma, titel, text = stelle(z["stelle_id"])
         a = llm(z["modell"]).with_structured_output(Analyse, method="function_calling").invoke([
-            ("system", REGELN),
+            ("system", regeln),
             ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
                      "Analysiere die Passung und stelle die Fragen, die du für ein gutes Anschreiben brauchst.")])
         return {"analyse": a.model_dump()}
@@ -129,7 +130,7 @@ def graph_bauen(con, bewerbungen, lebenslauf):
         auftrag = (f"Bisheriger Entwurf:\n{bisher[-1]['entwurf']}\n\nÄnderungswunsch: {z['wunsch']}"
                    if bisher else "Schreibe den Entwurf.")
         e = llm(z["modell"]).with_structured_output(Entwurf, method="function_calling").invoke([
-            ("system", REGELN),
+            ("system", regeln),
             ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
                      f"Analyse: {z['analyse']}\n\nAntworten des Bewerbers: {z['antworten']}\n\n{auftrag}")])
         return {"entwuerfe": bisher + [{"modell": z["modell"], "entwurf": e.model_dump()}]}
@@ -253,9 +254,10 @@ def main():
     spalte_anlegen(con)
     bewerbungen = pathlib.Path(os.environ.get("BEWERBUNGEN_DIR", home / "Bewerbungen"))
     lebenslauf = eigen.lebenslauf_text(bewerbungen / "template/ll/Lebenslauf.pdf")
+    regeln = REGELN + "\n\n" + (HERE.parent / "anschreiben-regeln.md").read_text(encoding="utf-8")
     modell = a.modell or os.environ.get("ANSCHREIBEN_MODEL") or os.environ["LLM_MODEL"]
     with SqliteSaver.from_conn_string(os.environ.get("ANSCHREIBEN_DB", str(HERE.parent / "anschreiben.db"))) as saver:
-        graph = graph_bauen(con, bewerbungen, lebenslauf).compile(checkpointer=saver)
+        graph = graph_bauen(con, bewerbungen, lebenslauf, regeln).compile(checkpointer=saver)
         cfg = {"configurable": {"thread_id": a.stelle_id}}
         if a.aktion == "start":
             graph.invoke({"stelle_id": a.stelle_id, "modell": modell}, cfg)
