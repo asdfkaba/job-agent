@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Job-Agent</title>
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://unpkg.com/marked@18.4.1/lib/marked.umd.js"></script>
+<script src="https://unpkg.com/dompurify@3.5.1/dist/purify.min.js"></script>
 <style>
   :root {
     --bg: #f4f5fb; --panel: #fff; --ink: #1d2233; --muted: #6b7189; --line: #e3e6f0;
@@ -43,6 +45,10 @@
   .meta { color: var(--muted); }
   a { color: var(--brand); }
   .karte { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.3rem 1.5rem; margin: 1rem 0; }
+  .text.markdown { white-space: normal; line-height: 1.55; }
+  .text.markdown :is(h1, h2, h3, h4) { font-size: 1.05rem; margin: 1.1rem 0 .4rem; }
+  .text.markdown h1 { font-size: 1.25rem; margin-top: 0; }
+  .text.markdown :is(p, ul, ol) { margin: .4rem 0; }
   .text { white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.3rem 1.5rem; }
   .actions { position: sticky; top: -2rem; z-index: 1; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
              box-shadow: var(--shadow); padding: .8rem; margin: 1rem 0; display: flex; gap: .5rem; flex-wrap: wrap; }
@@ -224,7 +230,8 @@
           <button class="mittel" @click="entscheiden('vormerken')">Vormerken</button>
           <button class="schlecht" @click="entscheiden('nichts')">Ablehnen</button>
         </div>
-        <div v-if="aktiv.anzeige_text" class="text">{{ aktiv.anzeige_text }}</div>
+        <div v-if="aktiv.anzeige_text && istMarkdown(aktiv.anzeige_text)" class="text markdown" v-html="markdown(aktiv.anzeige_text)"></div>
+        <div v-else-if="aktiv.anzeige_text" class="text">{{ aktiv.anzeige_text }}</div>
         <p v-else>Kein Anzeigentext gespeichert – bitte über den Link lesen.</p>
       </template>
       <p v-else class="leer">Links eine Stelle wählen.</p>
@@ -342,6 +349,12 @@ Vue.createApp({
         this.az = d; this.text = ""; this.hinweise = d.hinweise || [];
         if (aktion === "start" || d.schritt === "fertig") await this.laden();  // refresh the status chips
       } finally { this.laeuft = false; }
+    },
+    // BA postings are Markdown; others are plain or pdftotext layout, where Markdown would turn indents into code blocks.
+    istMarkdown(t) { return /^#{1,6} |\*\*\S|^\s*[-*] \S/m.test(t); },
+    markdown(t) {  // posting text comes from the web: sanitize, links open in a new tab
+      const html = DOMPurify.sanitize(marked.parse(t, { breaks: true }));
+      return html.replaceAll("<a ", '<a target="_blank" rel="noopener noreferrer" ');
     },
     datum(iso) { return new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }); },
     async abschicken() {
