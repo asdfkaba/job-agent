@@ -36,17 +36,20 @@ HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 import agent as eigen  # noqa: E402  (env loading, CV text without personal data)
 
+# Letter body that fits one page with the template (measured: ~1300 chars with 4 paragraphs and 4 address lines).
+ZEICHEN = 1250
+
 REGELN = """Du schreibst Anschreiben für einen Bewerber (Softwareentwickler).
 Regeln:
 - Nur Fakten aus dem Lebenslauf oder aus den Antworten des Bewerbers verwenden, nichts erfinden.
   Fehlt etwas Konkretes, setze ein sichtbares [TODO: ...] statt etwas zu erfinden.
 - Ansprechpartner aus der Anzeige verwenden, sonst „Sehr geehrte Damen und Herren,“.
 - Ist die Anzeige ein Vermittlungsvorschlag der Bundesagentur für Arbeit, die BA im Anschreiben nicht erwähnen.
-- Kurz und konkret: 3-4 Absätze, insgesamt höchstens 250 Wörter (muss auf eine Seite passen), keine Floskeln,
-  keine Aufzählung aller Kenntnisse.
+- Kurz und konkret: 3-4 Absätze, Brieftext insgesamt 900-{ZEICHEN} Zeichen inklusive Leerzeichen (muss auf eine Seite
+  passen; lieber ein Argument weniger als zu lang), keine Floskeln, keine Aufzählung aller Kenntnisse.
 - Keine Grußformel, keinen Namen und keine Unterschrift schreiben; die stehen in der Vorlage.
 - Die Anrede endet mit Komma, daher beginnt der erste Absatz klein (z. B. „seit drei Jahren …“, „mit Interesse …“);
-  groß bleiben nur Substantive und die Höflichkeitsform (Sie, Ihr)."""
+  groß bleiben nur Substantive und die Höflichkeitsform (Sie, Ihr).""".replace("{ZEICHEN}", str(ZEICHEN))
 
 
 class Analyse(BaseModel):

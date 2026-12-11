@@ -68,6 +68,8 @@
   .brief input, .brief textarea { display: block; width: 100%; margin-top: .25rem; font: 16px/1.65 Georgia, "Times New Roman", serif;
                                   color: var(--ink); text-transform: none; letter-spacing: 0; background: #fff; }
   .brief .brieftext { min-height: 26rem; }
+  .zaehler { margin: -.3rem 0 0; font-size: .85rem; color: var(--muted); text-align: right; }
+  .zaehler.zuviel { color: #a32a40; font-weight: 600; }
   .dateien { list-style: none; padding: 0; display: grid; gap: .4rem; }
   .dateien a { display: block; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; text-decoration: none; }
   .dateien a::before { content: "📄 "; }
@@ -163,7 +165,8 @@
                 <label>Empfänger <textarea v-model="bearbeitet.empfaenger" rows="4"></textarea></label>
                 <label>Betreff <input v-model="bearbeitet.betreff"></label>
                 <label>Anrede <input v-model="bearbeitet.anrede"></label>
-                <label>Text (Absätze durch Leerzeile getrennt) <textarea v-model="bearbeitet.text" class="brieftext"></textarea></label>
+                <label>Text (Absätze durch Leerzeile getrennt) <textarea v-model="bearbeitet.text" class="brieftext" aria-describedby="zaehler"></textarea></label>
+                <p id="zaehler" class="zaehler" :class="{ zuviel: zeichen > zeichenlimit }">{{ zeichen.toLocaleString("de-DE") }} / {{ zeichenlimit.toLocaleString("de-DE") }} Zeichen<span v-if="zeichen > zeichenlimit"> – passt vermutlich nicht auf eine Seite</span></p>
               </div>
               <label for="wunsch">Änderungswunsch</label>
               <textarea id="wunsch" v-model="text" placeholder="z. B. „zweiten Absatz kürzen, Kubernetes-Projekt erwähnen“ – oder oben direkt im Text ändern"></textarea>
@@ -225,7 +228,7 @@
 <script>
 Vue.createApp({
   data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "",
-                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0, vorschauLaeuft: false }),
+                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0, vorschauLaeuft: false, zeichenlimit: 1250 }),
   watch: {
     az(z) {  // fresh editable copy of the latest draft
       if (this.vorschauUrl) { URL.revokeObjectURL(this.vorschauUrl); this.vorschauUrl = null; }
@@ -235,6 +238,9 @@ Vue.createApp({
     },
   },
   computed: {
+    zeichen() {  // like the server: paragraphs joined by a space
+      return this.bearbeitet ? this.bearbeiteterEntwurf().absaetze.join(" ").length : 0;
+    },
     entwurf() { return this.az.entwuerfe[this.az.entwuerfe.length - 1]; },
     preis() {
       const m = this.modelle.find(m => m.id === this.modell);
@@ -243,6 +249,7 @@ Vue.createApp({
   },
   async mounted() {
     await this.laden();
+    fetch("/api/zeichenlimit").then(r => r.json()).then(n => { this.zeichenlimit = n; });
     const r = await fetch("/api/modelle");
     if (r.ok) { const d = await r.json(); this.modelle = d.modelle; this.modell = d.standard; }
   },

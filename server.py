@@ -172,6 +172,11 @@ def anschreiben_schritt(stelle_id: str, s: Schritt):
         LAUFEND.discard(stelle_id)
 
 
+@app.get("/api/zeichenlimit")
+def zeichenlimit():
+    return anschreiben.ZEICHEN
+
+
 @app.get("/api/modelle")
 @functools.cache
 def modelle():
