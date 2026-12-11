@@ -4,7 +4,8 @@ Same prompt, same tools, same memory representation and the same DB, so ../eval.
 Reuses the framework-free helpers of the parent project (env, CV text, criteria, ad representation, save).
 
 Usage (from this folder):
-  uv run python agent_lc.py [--limit N] [stelle_id ...]   # default: the eval set
+  uv run python agent_lc.py [--bewerter NAME] [--limit N] [stelle_id ...]   # default: the eval set
+  uv run python agent_lc.py --offen      # open postings (as in the web UI) not yet assessed by this variant
   uv run python agent_lc.py --selfcheck
 Results go to table bewertungen as agent-<VERSION>-langchain-<LLM_MODEL>; then: python3 ../eval.py <name>
 """
@@ -23,7 +24,6 @@ from langchain_classic.embeddings import CacheBackedEmbeddings
 from langchain_classic.storage import LocalFileStore
 from langchain_core.documents import Document
 from langchain_core.vectorstores import InMemoryVectorStore
-from langchain_deepseek import ChatDeepSeek
 from langchain_ollama import OllamaEmbeddings
 from pydantic import BaseModel, Field
 
@@ -31,6 +31,7 @@ HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 import agent as eigen  # noqa: E402  (hand-written agent: prompt, CV, save)
 import gedaechtnis  # noqa: E402  (ad representation, decision wording)
+import anschreiben  # noqa: E402  (llm(): OpenRouter chat model with cost reporting)
 
 ABGABE_SATZ = "Gib dein Ergebnis ausschließlich über das Tool einschaetzung_abgeben ab."
 assert ABGABE_SATZ in eigen.SYSTEM, "prompt of ../agent.py changed; adjust here"
@@ -64,7 +65,7 @@ def gedaechtnis_bauen(con, embeddings):
     return store
 
 
-def tools_bauen(con, lebenslauf, kriterien, store, embeddings):
+def tools_bauen(con, lebenslauf, kriterien, store, embeddings, laufende=eigen.laufende_taskz):
     @tool
     def lebenslauf_lesen() -> str:
         """Liefert den Lebenslauf des Bewerbers als Text."""
@@ -97,7 +98,14 @@ def tools_bauen(con, lebenslauf, kriterien, store, embeddings):
         return gedaechtnis.als_text([(score, d.metadata["firma"], d.metadata["titel"], d.metadata["entscheidung"],
                                       d.metadata["grund"]) for d, score in treffer])
 
-    return [lebenslauf_lesen, kriterien_lesen, anzeige_lesen, aehnliche_entscheidungen]
+    @tool
+    def laufende_bewerbungen(runtime: ToolRuntime[Ctx]) -> str:
+        """Liefert die Bewerbungen des Bewerbers bei derselben Firma, die noch laufen (ohne Absagen)."""
+        # same lookup as ../agent.py (DB decisions + Taskz board)
+        return eigen.run_tool("laufende_bewerbungen", {},
+                              {"con": con, "stelle_id": runtime.context.stelle_id, "laufende": laufende})
+
+    return [lebenslauf_lesen, kriterien_lesen, anzeige_lesen, aehnliche_entscheidungen, laufende_bewerbungen]
 
 
 def agent_bauen(model, tools):
@@ -109,10 +117,10 @@ def agent_bauen(model, tools):
 
 def bewerten(agent, stelle_id, con):
     firma, titel = con.execute("SELECT firma, titel FROM stellen WHERE id = ?", (stelle_id,)).fetchone()
-    # recursion_limit counts graph steps (model + tools), ~2 per model call: 20 ≈ the 8 model calls of ../agent.py
+    # recursion_limit counts graph steps (model + tools), ~2 per model call: 24 ≈ the 10 model calls of ../agent.py
     messages = [{"role": "user", "content": f"Bewerte die Stelle: {firma} – {titel}"}]
     for _ in range(3):
-        r = agent.invoke({"messages": messages}, config={"recursion_limit": 20}, context=Ctx(stelle_id=stelle_id))
+        r = agent.invoke({"messages": messages}, config={"recursion_limit": 24}, context=Ctx(stelle_id=stelle_id))
         if r["structured_response"] is not None:
             return r["structured_response"], r["messages"]
         # The graph ends when the model answers in plain text; nudge like ../agent.py does.
@@ -141,14 +149,17 @@ def selfcheck():
 
     emb = Fake()
     store = gedaechtnis_bauen(con, emb)
-    tools = {t.name: t for t in tools_bauen(con, "Python, Django", "Softwareentwicklung", store, emb)}
-    assert set(tools) == {"lebenslauf_lesen", "kriterien_lesen", "anzeige_lesen", "aehnliche_entscheidungen"}
+    tools = {t.name: t for t in tools_bauen(con, "Python, Django", "Softwareentwicklung", store, emb,
+                                            laufende=lambda firma: [f"{firma} – Alt (Spalte Abgeschickt)"])}
+    assert set(tools) == {"lebenslauf_lesen", "kriterien_lesen", "anzeige_lesen", "aehnliche_entscheidungen",
+                          "laufende_bewerbungen"}
     # The posting ID is injected, never part of the schema the model sees.
     assert "stelle_id" not in str(tools["anzeige_lesen"].tool_call_schema.model_json_schema())
     runtime = ToolRuntime(state={}, context=Ctx("s1"), config={}, stream_writer=None, tool_call_id="t", store=None)
     assert tools["anzeige_lesen"].func(runtime=runtime).startswith("F – Python-Dev")
     nachbarn = tools["aehnliche_entscheidungen"].func(runtime=runtime)
     assert "G – Java-Dev" in nachbarn and "F – Python-Dev" not in nachbarn and "Grund: zu weit" in nachbarn, nachbarn
+    assert tools["laufende_bewerbungen"].func(runtime=runtime) == "F – Alt (Spalte Abgeschickt)"
 
     antwort = AIMessage(content="", tool_calls=[{"name": "Einschaetzung", "id": "c1", "args": {
         "einschaetzung": "passt", "begruendung": "Python passt.", "luecken": [], "gelesen": True}}])
@@ -165,6 +176,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("ids", nargs="*")
     p.add_argument("--limit", type=int)
+    p.add_argument("--offen", action="store_true")
+    p.add_argument("--bewerter")
     p.add_argument("--selfcheck", action="store_true")
     a = p.parse_args()
     if a.selfcheck:
@@ -176,8 +189,7 @@ def main():
     # LangGraph runs tools in worker threads; they only read, writes happen in the main thread after each run.
     con = sqlite3.connect(os.environ.get("JOBSUCHE_DB", home / "Bewerbungen/jobsuche/jobsuche.db"),
                           check_same_thread=False)
-    model = ChatDeepSeek(model=os.environ["LLM_MODEL"], api_key=os.environ["LLM_API_KEY"],
-                         base_url=os.environ["LLM_BASE_URL"])
+    model = anschreiben.llm(os.environ["LLM_MODEL"])
     embeddings = CacheBackedEmbeddings.from_bytes_store(
         OllamaEmbeddings(model=gedaechtnis.modell(), base_url=os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")),
         LocalFileStore(HERE / ".embedding-cache"), namespace=f"{gedaechtnis.modell()}-{gedaechtnis.DARSTELLUNG}",
@@ -188,9 +200,13 @@ def main():
     kriterien = (HERE.parent / "kriterien.md").read_text(encoding="utf-8")
     agent = agent_bauen(model, tools_bauen(con, lebenslauf, kriterien, store, embeddings))
 
-    bewerter = f"agent-{eigen.VERSION}-langchain-{os.environ['LLM_MODEL']}"
-    ids = a.ids or [r[0] for r in con.execute("SELECT id FROM stellen WHERE entscheidung IS NOT NULL"
-                                              " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL")]
+    bewerter = a.bewerter or f"agent-{eigen.VERSION}-langchain-{os.environ['LLM_MODEL']}"
+    if a.offen:
+        done = {r[0] for r in con.execute("SELECT stelle_id FROM bewertungen WHERE bewerter = ?", (bewerter,))}
+        ids = [r[0] for r in con.execute(eigen.OFFEN_SQL) if r[6] and r[0] not in done]  # without text: nothing to judge
+    else:
+        ids = a.ids or [r[0] for r in con.execute("SELECT id FROM stellen WHERE entscheidung IS NOT NULL"
+                                                  " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL")]
     print(f"Bewerter: {bewerter}, {len(ids[:a.limit])} Stellen")
     tokens = {}
     for sid in ids[:a.limit]:
