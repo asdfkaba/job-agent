@@ -94,8 +94,9 @@ def strukturiert(modell, schema, messages):
 
 def tex(s):
     """Escape LaTeX special characters in model output."""
+    s = s.replace("\\", "\0")  # placeholder, so the braces of \textbackslash{} are not escaped below
     s = re.sub(r"([&%$#_{}])", r"\\\1", s).replace("~", r"\textasciitilde{}").replace("^", r"\^{}")
-    return s.replace("[", "{[}")  # after "\\" a "[" would be read as a spacing argument like \\[2pt]
+    return s.replace("[", "{[}").replace("\0", r"\textbackslash{}")  # after "\\" a "[" would be read as a spacing argument like \\[2pt]
 
 
 def main_tex(vorlage, e):
@@ -265,8 +266,9 @@ def selfcheck():
 
     vorlage = "\\setkomavar{subject}{Alt}\n\\begin{letter}{\nA\\\\\nB}\n\n\\opening{Hallo,}\n\nText\n\n\\closing{Gruß}\n"
     neu = main_tex(vorlage, {"betreff": "Dev & Ops", "empfaenger": ["Firma 100%", "[TODO: Straße]"], "anrede": "Hallo,",
-                             "absaetze": ["Erst", "C# mit $"]})
-    assert "{Dev \\& Ops}" in neu and "Firma 100\\%\\\\\n{[}TODO: Straße]}" in neu and "C\\# mit \\$\n\n\\closing{Gruß}" in neu, neu
+                             "absaetze": ["Erst", "C# mit $", "a\\b ~^_"]})
+    assert "{Dev \\& Ops}" in neu and "Firma 100\\%\\\\\n{[}TODO: Straße]}" in neu and "C\\# mit \\$\n\n" in neu and "\\_\n\n\\closing{Gruß}" in neu, neu
+    assert "a\\textbackslash{}b \\textasciitilde{}\\^{}\\_" in neu, neu
     assert "Text" not in neu and "Alt" not in neu
 
     analyse = {"anforderungen": ["Python"], "passt": ["Python"], "luecken": [], "vermittlungsvorschlag": False,
