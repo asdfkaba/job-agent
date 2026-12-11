@@ -41,3 +41,9 @@ Memory of past decisions (RAG): `gedaechtnis.py` embeds ads with `bge-m3` in a l
 (`ollama pull bge-m3`); `agent.py` embeds missing ones on start.
 
 Self-checks: `python3 agent.py --selfcheck`, `python3 eval.py --selfcheck`, `python3 gedaechtnis.py --selfcheck`.
+
+## LangChain variant
+
+`langchain-variante/` rebuilds the same agent with LangChain/LangGraph (own uv project) for comparison:
+
+    cd langchain-variante && uv run python agent_lc.py && python3 ../eval.py agent-v6-langchain-deepseek-flash
