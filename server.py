@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 import agent
+import taskz
 from agent import AUSSORTIERT_SQL, OFFEN_SQL
 
 HERE = pathlib.Path(__file__).parent
@@ -56,14 +57,16 @@ ORDER BY CASE entscheidung WHEN 'nichts' THEN 0 WHEN 'vormerken' THEN 1 ELSE 2 E
 """
 # Postings to apply to; those without a cover letter first.
 BEWERBEN_SQL = """
-SELECT id, firma, titel, ort, frist, url, anzeige_text, entscheidung, bewerbung_ordner FROM stellen
-WHERE entscheidung = 'bewerben' AND duplikat_von IS NULL
-ORDER BY bewerbung_ordner IS NOT NULL, firma, titel
+SELECT id, firma, titel, ort, frist, url, anzeige_text, entscheidung, bewerbung_ordner, taskz_id, abgeschickt_am
+FROM stellen WHERE entscheidung = 'bewerben' AND duplikat_von IS NULL
+ORDER BY abgeschickt_am IS NOT NULL, bewerbung_ordner IS NOT NULL, firma, titel
 """
 ANSICHTEN = {"offen": OFFEN_SQL, "aussortiert": AUSSORTIERT_SQL, "ohne_grund": OHNE_GRUND_SQL, "bewerben": BEWERBEN_SQL}
 
 with sqlite3.connect(DB_FILE) as _con:
     anschreiben.spalte_anlegen(_con)
+    if "abgeschickt_am" not in {r[1] for r in _con.execute("PRAGMA table_info(stellen)")}:
+        _con.execute("ALTER TABLE stellen ADD COLUMN abgeschickt_am TEXT")  # ISO date the application was sent
 
 
 @app.get("/api/offen")
@@ -91,7 +94,49 @@ def entscheiden(stelle_id: str, e: Entscheidung):
             (e.entscheidung, grund, stelle_id, stelle_id))
         if cur.rowcount == 0:
             raise HTTPException(404, "Unbekannte Stelle")
-        return bewertungen(stelle_id, con)
+        con.commit()  # the decision must not wait for (or fail with) the Taskz call below
+        return {"bewertungen": bewertungen(stelle_id, con), "hinweise": taskz_nach_entscheidung(con, stelle_id, e.entscheidung)}
+
+
+def taskz_nach_entscheidung(con, stelle_id, entscheidung):
+    """Create the Taskz task on "bewerben"; the decision is saved either way, so failures only become hints."""
+    stelle = dict(con.execute("SELECT * FROM stellen WHERE id = ?", (stelle_id,)).fetchone())
+    if entscheidung != "bewerben":
+        return [f"Taskz-Task #{stelle['taskz_id']} steht noch auf dem Board; bitte dort archivieren."] if stelle["taskz_id"] else []
+    if stelle["taskz_id"]:
+        return [f"Taskz-Task #{stelle['taskz_id']} gibt es schon."]
+    try:
+        with taskz.client() as c:
+            task_id = taskz.anlegen(c, stelle)
+            con.execute("UPDATE stellen SET taskz_id = ? WHERE id = ?", (task_id, stelle_id))
+            con.commit()
+            andere = [t for t in taskz.gleiche_firma(c, stelle["firma"]) if t["id"] != task_id]
+    except Exception as e:  # no taskz_id stays set, so the /jobsuche skill creates the task as before
+        return [f"Taskz-Task konnte nicht angelegt werden ({type(e).__name__}); der /jobsuche-Skill legt ihn bei „fertig“ an."]
+    return [f"Taskz-Task #{task_id} in „Interessant“ angelegt."] + [
+        f"Auf dem Board steht schon „{t['titel']}“ (#{t['id']}, Spalte {SPALTEN.get(t['spalte'], t['spalte'])})." for t in andere]
+
+
+SPALTEN = {18: "Interessant", 19: "Abgeschickt", 20: "Interview", 21: "Absage"}
+
+
+@app.post("/api/stellen/{stelle_id:path}/abgeschickt")
+def abschicken(stelle_id: str):
+    """Mark the application as sent and move its Taskz task to "Abgeschickt"."""
+    with db() as con:
+        cur = con.execute("UPDATE stellen SET abgeschickt_am = date('now', 'localtime') WHERE id = ? OR duplikat_von = ?",
+                          (stelle_id, stelle_id))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Unbekannte Stelle")
+        datum, task_id = con.execute("SELECT abgeschickt_am, taskz_id FROM stellen WHERE id = ?", (stelle_id,)).fetchone()
+    if not task_id:
+        return {"abgeschickt_am": datum, "hinweise": ["Kein Taskz-Task verknüpft; bitte dort von Hand verschieben."]}
+    try:
+        with taskz.client() as c:
+            taskz.abgeschickt(c, task_id)
+    except Exception as e:
+        return {"abgeschickt_am": datum, "hinweise": [f"Taskz-Task #{task_id} nicht verschoben ({type(e).__name__}); bitte von Hand."]}
+    return {"abgeschickt_am": datum, "hinweise": [f"Taskz-Task #{task_id} nach „Abgeschickt“ verschoben."]}
 
 
 def bewertungen(stelle_id, con):
@@ -164,13 +209,31 @@ def anschreiben_schritt(stelle_id: str, s: Schritt):
         with LOCK:
             anschreiben.ausfuehren(graph(), stelle_id, s.aktion, s.text, s.modell,
                                    s.entwurf.model_dump() if s.entwurf else None)
-            return anschreiben.zustand(graph(), stelle_id)
+            z = anschreiben.zustand(graph(), stelle_id)
+        if s.aktion == "freigeben" and z["schritt"] == "fertig":
+            z["hinweise"] = taskz_unterlagen(stelle_id, z["dateien"])
+        return z
     except anschreiben.FalscherSchritt as e:
         raise HTTPException(409, str(e))
     except Exception as e:  # the step stays retryable via "weiter"; show the cause instead of a bare 500
         raise HTTPException(502, f"{type(e).__name__}: {str(e)[:300]}")
     finally:
         LAUFEND.discard(stelle_id)
+
+
+def taskz_unterlagen(stelle_id, dateien):
+    """Attach combined PDF and certificate to the Taskz task and tick its checklist (as done by hand before)."""
+    with db() as con:
+        task_id = con.execute("SELECT taskz_id FROM stellen WHERE id = ?", (stelle_id,)).fetchone()[0]
+    if not task_id:
+        return ["Kein Taskz-Task verknüpft; Unterlagen bitte von Hand anhängen."]
+    anhaengen = [d for d in dateien if pathlib.Path(d).name.startswith(("Bewerbungsmappe_", "Zeugnis_"))]
+    try:
+        with taskz.client() as c:
+            taskz.unterlagen_fertig(c, task_id, anhaengen)
+    except Exception as e:
+        return [f"Taskz-Task #{task_id} nicht aktualisiert ({type(e).__name__}); Unterlagen bitte von Hand anhängen."]
+    return [f"Mappe und Zeugnis an Taskz-Task #{task_id} gehängt, Checkliste abgehakt."]
 
 
 @app.get("/api/modelle")

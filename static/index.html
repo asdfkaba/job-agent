@@ -68,6 +68,7 @@
   .brief input, .brief textarea { display: block; width: 100%; margin-top: .25rem; font: 16px/1.65 Georgia, "Times New Roman", serif;
                                   color: var(--ink); text-transform: none; letter-spacing: 0; background: #fff; }
   .brief .brieftext { min-height: 26rem; }
+  .hinweise { margin: .6rem 0; padding: .6rem 1rem .6rem 2rem; background: #eef4ff; border-radius: 8px; color: #23407a; }
   .zaehler { margin: -.3rem 0 0; font-size: .85rem; color: var(--muted); text-align: right; }
   .zaehler.zuviel { color: #a32a40; font-weight: 600; }
   .dateien { list-style: none; padding: 0; display: grid; gap: .4rem; }
@@ -105,7 +106,8 @@
       <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
         {{ s.titel }}<small>{{ [s.firma, s.ort].filter(Boolean).join(" · ") }}</small>
         <span v-if="s.entscheidung && ansicht !== 'bewerben'" class="chip" :class="s.entscheidung">{{ s.entscheidung }}</span>
-        <span v-if="ansicht === 'bewerben'" class="chip" :class="{ 'fertig': 'fertig', 'in Arbeit': 'arbeit', 'von Hand angelegt': 'fertig' }[s.anschreiben] || 'offen'">{{ s.anschreiben }}</span>
+        <span v-if="ansicht === 'bewerben' && s.abgeschickt_am" class="chip fertig">abgeschickt {{ datum(s.abgeschickt_am) }}</span>
+        <span v-else-if="ansicht === 'bewerben'" class="chip" :class="{ 'fertig': 'fertig', 'in Arbeit': 'arbeit', 'von Hand angelegt': 'fertig' }[s.anschreiben] || 'offen'">{{ s.anschreiben }}</span>
       </button>
       </div>
     </nav>
@@ -114,6 +116,7 @@
       <template v-if="ergebnis">
         <h1>Entschieden: {{ ergebnis.entscheidung }}</h1>
         <p class="meta">{{ ergebnis.stelle.titel }} – {{ ergebnis.stelle.firma }}</p>
+        <ul v-if="ergebnis.hinweise.length" class="hinweise"><li v-for="h in ergebnis.hinweise">{{ h }}</li></ul>
         <h2 style="margin-top:1.5rem">Einschätzungen</h2>
         <p v-if="!ergebnis.bewertungen.length">Noch keine Einschätzung vorhanden.</p>
         <div v-for="b in ergebnis.bewertungen" class="bewertung">
@@ -209,7 +212,9 @@
               </ul>
               <p v-else><a :href="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" target="_blank">Bewerbungsmappe öffnen</a></p>
               <iframe :src="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf#view=FitH`" class="pdf" title="Bewerbungsmappe"></iframe>
-              <p class="meta">Den Taskz-Task legt der /jobsuche-Skill bei „fertig“ an.</p>
+              <ul v-if="hinweise.length" class="hinweise"><li v-for="h in hinweise">{{ h }}</li></ul>
+              <p v-if="aktiv.abgeschickt_am"><span class="chip fertig">abgeschickt am {{ datum(aktiv.abgeschickt_am) }}</span></p>
+              <button v-else class="primaer" :disabled="laeuft" @click="abschicken">Abgeschickt</button>
             </template>
           </template>
         </div>
@@ -229,7 +234,7 @@
 <script>
 Vue.createApp({
   data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "",
-                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0, vorschauLaeuft: false, seiten: null, seitenTimer: null }),
+                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0, vorschauLaeuft: false, hinweise: [], seiten: null, seitenTimer: null }),
   watch: {
     bearbeitet: {  // real page count from a LaTeX build, shortly after the last change
       deep: true,
@@ -266,7 +271,7 @@ Vue.createApp({
       this.offen = await r.json();
     },
     async waehlen(s) {
-      this.aktiv = s; this.grund = ""; this.ergebnis = null; this.fehler = ""; this.az = null; this.text = "";
+      this.aktiv = s; this.grund = ""; this.ergebnis = null; this.fehler = ""; this.az = null; this.text = ""; this.hinweise = [];
       if (this.ansicht !== "bewerben") return;
       await this.zustandLaden();
       if (this.az.modell) this.modell = this.az.modell;
@@ -334,8 +339,20 @@ Vue.createApp({
           await this.zustandLaden();
           return;
         }
-        this.az = d; this.text = "";
+        this.az = d; this.text = ""; this.hinweise = d.hinweise || [];
         if (aktion === "start" || d.schritt === "fertig") await this.laden();  // refresh the status chips
+      } finally { this.laeuft = false; }
+    },
+    datum(iso) { return new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }); },
+    async abschicken() {
+      if (!confirm("Bewerbung als abgeschickt markieren? Der Taskz-Task wandert nach „Abgeschickt“.")) return;
+      this.fehler = ""; this.laeuft = true;
+      try {
+        const r = await fetch(`/api/stellen/${encodeURIComponent(this.aktiv.id)}/abgeschickt`, { method: "POST" });
+        if (!r.ok) { this.fehler = `Speichern fehlgeschlagen (${r.status})`; return; }
+        const d = await r.json();
+        this.aktiv.abgeschickt_am = d.abgeschickt_am; this.hinweise = d.hinweise;
+        await this.laden();
       } finally { this.laeuft = false; }
     },
     async entscheiden(entscheidung) {
@@ -351,7 +368,8 @@ Vue.createApp({
         body: JSON.stringify({ entscheidung, grund: this.grund }),
       });
       if (!r.ok) { this.fehler = `Speichern fehlgeschlagen (${r.status})`; return; }
-      this.ergebnis = { entscheidung, stelle: s, bewertungen: await r.json() };
+      const d = await r.json();
+      this.ergebnis = { entscheidung, stelle: s, bewertungen: d.bewertungen, hinweise: d.hinweise };
       this.aktiv = null;
       await this.laden();
     },

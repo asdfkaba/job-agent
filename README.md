@@ -44,6 +44,12 @@ Memory of past decisions (RAG): `gedaechtnis.py` embeds ads with `bge-m3` in a l
 
 Self-checks: `python3 agent.py --selfcheck`, `python3 eval.py --selfcheck`, `python3 gedaechtnis.py --selfcheck`,
 `cd langchain-variante && uv run python anschreiben.py --selfcheck` (and `agent_lc.py --selfcheck`).
+`uv run --project langchain-variante python taskz.py`.
+
+Taskz: on "Bewerben" the UI creates a task in "Interessant" (taskz.py, token from `~/Bewerbungen/.taskz_token`),
+attaches combined PDF and certificate and ticks the checklist when the letter is built, and moves the task to
+"Abgeschickt" on the button of the same name (column `abgeschickt_am`). The token cannot archive: a withdrawn
+decision leaves the task on the board with a hint.
 
 ## LangChain variant
 

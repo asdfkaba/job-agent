@@ -2,7 +2,7 @@
 
 copy template -> analyse -> [pause: your answers] -> draft -> [pause: feedback or approval] -> main.tex + build.sh
 State is checkpointed in ../anschreiben.db (thread id = stelle id), so a run can pause for days.
-Taskz is left to the /jobsuche skill, which already creates tasks for postings with decision "bewerben".
+Taskz (task, attachments, checklist, "Abgeschickt") is handled by server.py via ../taskz.py.
 
 Terminal usage (from this folder):
   uv run python anschreiben.py start <stelle_id> [--modell M]
