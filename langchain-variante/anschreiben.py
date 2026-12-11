@@ -44,7 +44,9 @@ Regeln:
 - Ist die Anzeige ein Vermittlungsvorschlag der Bundesagentur für Arbeit, die BA im Anschreiben nicht erwähnen.
 - Kurz und konkret: 3-4 Absätze, insgesamt höchstens 250 Wörter (muss auf eine Seite passen), keine Floskeln,
   keine Aufzählung aller Kenntnisse.
-- Keine Grußformel, keinen Namen und keine Unterschrift schreiben; die stehen in der Vorlage."""
+- Keine Grußformel, keinen Namen und keine Unterschrift schreiben; die stehen in der Vorlage.
+- Die Anrede endet mit Komma, daher beginnt der erste Absatz klein (z. B. „seit drei Jahren …“, „mit Interesse …“);
+  groß bleiben nur Substantive und die Höflichkeitsform (Sie, Ihr)."""
 
 
 class Analyse(BaseModel):
