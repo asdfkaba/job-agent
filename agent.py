@@ -32,7 +32,7 @@ import gedaechtnis
 
 HERE = pathlib.Path(__file__).parent
 # Bump when the prompt, tools or kriterien.md change, so stored assessments of older versions stay separate.
-VERSION = "v5"
+VERSION = "v6"
 MAX_STEPS = 8
 LABELS = ["passt", "quereinstieg", "grenzfall", "weg", "ungelesen"]
 
