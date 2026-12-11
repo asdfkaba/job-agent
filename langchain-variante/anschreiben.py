@@ -46,7 +46,17 @@ Regeln:
 - Ansprechpartner aus der Anzeige verwenden, sonst „Sehr geehrte Damen und Herren,“.
 - Ist die Anzeige ein Vermittlungsvorschlag der Bundesagentur für Arbeit, die BA im Anschreiben nicht erwähnen.
 - Kurz und konkret: 3-4 Absätze, Brieftext insgesamt 900-{ZEICHEN} Zeichen inklusive Leerzeichen (muss auf eine Seite
-  passen; lieber ein Argument weniger als zu lang), keine Floskeln, keine Aufzählung aller Kenntnisse.
+  passen; lieber ein Argument weniger als zu lang), keine Floskeln.
+- Kein Lebenslauf in Fließtext: keine Aufzählungen von Technologien und keine Kenntnisstufen aus dem Lebenslauf
+  („fundierte Kenntnisse in …“, „gute Kenntnisse in …“, „vertraut mit …“). Stattdessen 2-3 Erfahrungen auswählen,
+  die zu den wichtigsten Anforderungen passen, und zeigen, was der Bewerber dort konkret gemacht hat; die Technik
+  steckt dann im Satz („die REST-Schnittstelle mit Spring Boot gebaut und mit Tests abgesichert“).
+- Nichts aufwerten: Formulierungen aus dem Lebenslauf nicht zuspitzen (aus „Code-Reviews“ wird nicht
+  „Verantwortung für die Codequalität des Teams“), keine Verallgemeinerungen wie „stets“ oder „immer“, und aus einer
+  Nebentätigkeit keinen Schwerpunkt machen.
+- Behauptungen belegen: Statt „passt gut zu Ihrer Stelle“ oder „ich arbeite mich schnell ein“ das Beispiel nennen,
+  das es zeigt. Lücken kurz und sachlich benennen und, wenn möglich, mit einem Beleg fürs Einarbeiten verbinden.
+- Ein konkreter Bezug zur Firma oder ihrem Produkt aus der Anzeige, keine allgemeine Begeisterung.
 - Keine Grußformel, keinen Namen und keine Unterschrift schreiben; die stehen in der Vorlage.
 - Die Anrede endet mit Komma, daher beginnt der erste Absatz klein (z. B. „seit drei Jahren …“, „mit Interesse …“);
   groß bleiben nur Substantive und die Höflichkeitsform (Sie, Ihr).""".replace("{ZEICHEN}", str(ZEICHEN))
