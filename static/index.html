@@ -52,6 +52,7 @@
   button { font: inherit; font-weight: 600; padding: .5rem 1rem; border-radius: 8px; border: 1px solid var(--line);
            background: #fff; color: var(--ink); cursor: pointer; transition: transform .05s, filter .15s; }
   button:hover { filter: brightness(.96); }
+  button:disabled { opacity: .6; cursor: progress; }
   button:active { transform: translateY(1px); }
   button.primaer { background: var(--brand); border-color: var(--brand); color: #fff; }
   button.gut { background: var(--ok); border-color: var(--ok); color: #fff; }
@@ -167,13 +168,14 @@
               <label for="wunsch">Änderungswunsch</label>
               <textarea id="wunsch" v-model="text" placeholder="z. B. „zweiten Absatz kürzen, Kubernetes-Projekt erwähnen“ – oder oben direkt im Text ändern"></textarea>
               <div class="zeile">
-                <button @click="vorschauZeigen">PDF-Vorschau</button>
+                <button @click="vorschauZeigen" :disabled="vorschauLaeuft">{{ vorschauLaeuft ? "Vorschau wird gesetzt …" : "PDF-Vorschau" }}</button>
                 <button @click="schritt('ueberarbeiten')">Überarbeiten</button>
                 <button @click="schritt('neu')" title="Gewähltes Modell schreibt einen ganz neuen Entwurf, ohne den bisherigen zu sehen">Neu schreiben</button>
                 <button class="gut" @click="schritt('freigeben')">Freigeben und PDF bauen</button>
               </div>
             </template>
             <p v-if="az.schritt === 'laeuft'" class="laeuft">Ein Schritt läuft gerade (z. B. in einem anderen Tab) …</p>
+            <p v-if="vorschauLaeuft" class="laeuft">LaTeX setzt die Vorschau (ein paar Sekunden) …</p>
             <p v-if="vorschauUrl && vorschauSeiten > 1 && az.schritt === 'pruefen'" class="fehler">
               Das Anschreiben hat {{ vorschauSeiten }} Seiten – kürzen (oder „Überarbeiten“ mit „auf eine Seite kürzen“).</p>
             <iframe v-if="vorschauUrl && az.schritt === 'pruefen'" :src="vorschauUrl + '#view=FitH'" class="pdf" title="PDF-Vorschau des Anschreibens"></iframe>
@@ -219,7 +221,7 @@
 <script>
 Vue.createApp({
   data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "",
-                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0 }),
+                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0, vorschauLaeuft: false }),
   watch: {
     az(z) {  // fresh editable copy of the latest draft
       if (this.vorschauUrl) { URL.revokeObjectURL(this.vorschauUrl); this.vorschauUrl = null; }
@@ -257,13 +259,16 @@ Vue.createApp({
                anrede: b.anrede.trim(), absaetze: b.text.split(/\n\s*\n/).map(a => a.trim()).filter(Boolean) };
     },
     async vorschauZeigen() {
-      this.fehler = "";
-      const r = await fetch("/api/vorschau", { method: "POST", headers: { "Content-Type": "application/json" },
-                                               body: JSON.stringify(this.bearbeiteterEntwurf()) });
-      if (!r.ok) { this.fehler = "Vorschau fehlgeschlagen: " + (await r.json()).detail; return; }
-      if (this.vorschauUrl) URL.revokeObjectURL(this.vorschauUrl);
-      this.vorschauSeiten = Number(r.headers.get("X-Seiten"));
-      this.vorschauUrl = URL.createObjectURL(await r.blob());
+      this.fehler = ""; this.vorschauLaeuft = true;
+      try {
+        const r = await fetch("/api/vorschau", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                 body: JSON.stringify(this.bearbeiteterEntwurf()) });
+        if (!r.ok) { this.fehler = "Vorschau fehlgeschlagen: " + (await r.json()).detail; return; }
+        if (this.vorschauUrl) URL.revokeObjectURL(this.vorschauUrl);
+        this.vorschauSeiten = Number(r.headers.get("X-Seiten"));
+        this.vorschauUrl = URL.createObjectURL(await r.blob());
+        this.$nextTick(() => document.querySelector(".pdf")?.scrollIntoView({ behavior: "smooth" }));
+      } finally { this.vorschauLaeuft = false; }
     },
     cent(usd) { return `${(usd * 100).toLocaleString("de-DE", { maximumFractionDigits: 2 })} US-Cent`; },
     async zustandLaden() {
