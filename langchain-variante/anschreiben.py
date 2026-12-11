@@ -13,7 +13,7 @@ Terminal usage (from this folder):
   uv run python anschreiben.py zeigen <stelle_id>
   uv run python anschreiben.py --selfcheck
 Personal rules: ../anschreiben-regeln.md (see ../anschreiben-regeln.example.md).
-Model: LLM_BASE_URL/LLM_API_KEY from ../.env (on OpenRouter with zero data retention enforced);\nANSCHREIBEN_MODEL (else LLM_MODEL) is the default model.
+Model: LLM_BASE_URL/LLM_API_KEY from ../.env (data retention per OpenRouter account settings);\nANSCHREIBEN_MODEL (else LLM_MODEL) is the default model.
 """
 import argparse
 import os
@@ -83,11 +83,10 @@ class Zustand(TypedDict, total=False):
 
 
 def llm(modell):
-    base_url = os.environ["LLM_BASE_URL"]
-    # On OpenRouter, route only to providers with zero data retention.
-    extra = {"provider": {"zdr": True}} if "openrouter.ai" in base_url else None
+    # Data retention (ZDR) is set in the OpenRouter account's privacy settings, not per request: a request flag
+    # could only tighten them, so models the user deliberately allowed there would still fail.
     # Without a cap the full context (131k) is reserved per request; OpenRouter checks credits against it.
-    return ChatOpenAI(model=modell, api_key=os.environ["LLM_API_KEY"], base_url=base_url, extra_body=extra,
+    return ChatOpenAI(model=modell, api_key=os.environ["LLM_API_KEY"], base_url=os.environ["LLM_BASE_URL"],
                       max_tokens=8000)
 
 
