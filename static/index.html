@@ -168,7 +168,7 @@
               <label for="wunsch">Änderungswunsch</label>
               <textarea id="wunsch" v-model="text" placeholder="z. B. „zweiten Absatz kürzen, Kubernetes-Projekt erwähnen“ – oder oben direkt im Text ändern"></textarea>
               <div class="zeile">
-                <button @click="vorschauZeigen" :disabled="vorschauLaeuft">{{ vorschauLaeuft ? "Vorschau wird gesetzt …" : "PDF-Vorschau" }}</button>
+                <button @click="vorschauZeigen()" :disabled="vorschauLaeuft">{{ vorschauLaeuft ? "Vorschau wird gesetzt …" : "PDF-Vorschau" }}</button>
                 <button @click="schritt('ueberarbeiten')">Überarbeiten</button>
                 <button @click="schritt('neu')" title="Gewähltes Modell schreibt einen ganz neuen Entwurf, ohne den bisherigen zu sehen">Neu schreiben</button>
                 <button class="gut" @click="schritt('freigeben')">Freigeben und PDF bauen</button>
@@ -182,7 +182,11 @@
             <details v-if="az.entwuerfe.length > 1 && az.schritt === 'pruefen'">
               <summary>Frühere Entwürfe ({{ az.entwuerfe.length - 1 }})</summary>
               <div v-for="(e, i) in az.entwuerfe.slice(0, -1)" class="frueher">
-                <p class="meta">Entwurf {{ i + 1 }} · {{ e.modell }}<span v-if="e.usd"> · {{ cent(e.usd) }}</span></p>
+                <div class="zeile">
+                  <span class="meta">Entwurf {{ i + 1 }} · {{ e.modell }}<span v-if="e.usd"> · {{ cent(e.usd) }}</span></span>
+                  <button @click="vorschauZeigen(e.entwurf)" :disabled="vorschauLaeuft">PDF-Vorschau</button>
+                  <button @click="zurueckholen(e.entwurf)" title="Lädt diesen Entwurf in die Felder oben">Zurückholen</button>
+                </div>
                 <div class="brieftext-lesen">{{ e.entwurf.anrede }}
 
 {{ e.entwurf.absaetze.join("\n\n") }}</div>
@@ -258,11 +262,16 @@ Vue.createApp({
       return { empfaenger: b.empfaenger.split("\n").map(z => z.trim()).filter(Boolean), betreff: b.betreff.trim(),
                anrede: b.anrede.trim(), absaetze: b.text.split(/\n\s*\n/).map(a => a.trim()).filter(Boolean) };
     },
-    async vorschauZeigen() {
+    zurueckholen(e) {
+      this.bearbeitet = { empfaenger: e.empfaenger.join("\n"), betreff: e.betreff, anrede: e.anrede,
+                          text: e.absaetze.join("\n\n") };
+      this.$nextTick(() => document.querySelector(".brief")?.scrollIntoView({ behavior: "smooth" }));
+    },
+    async vorschauZeigen(entwurf = this.bearbeiteterEntwurf()) {
       this.fehler = ""; this.vorschauLaeuft = true;
       try {
         const r = await fetch("/api/vorschau", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                 body: JSON.stringify(this.bearbeiteterEntwurf()) });
+                                                 body: JSON.stringify(entwurf) });
         if (!r.ok) { this.fehler = "Vorschau fehlgeschlagen: " + (await r.json()).detail; return; }
         if (this.vorschauUrl) URL.revokeObjectURL(this.vorschauUrl);
         this.vorschauSeiten = Number(r.headers.get("X-Seiten"));
