@@ -8,13 +8,14 @@ import json
 import os
 import pathlib
 import sqlite3
+import subprocess
 import sys
 import threading
 import urllib.request
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 import agent
@@ -68,7 +69,13 @@ with sqlite3.connect(DB_FILE) as _con:
 def offen(ansicht: Literal["offen", "aussortiert", "ohne_grund", "bewerben"] = "offen"):
     """Postings for one list: open, dropped by the /jobsuche pre-filter (spot check), or decided without reason."""
     with db() as con:
-        return [dict(r) for r in con.execute(ANSICHTEN[ansicht])]
+        zeilen = [dict(r) for r in con.execute(ANSICHTEN[ansicht])]
+    if ansicht == "bewerben":
+        for z in zeilen:
+            schritt = anschreiben.zustand(graph(), z["id"])["schritt"]
+            z["anschreiben"] = ("fertig" if schritt == "fertig" else "in Arbeit" if schritt != "keiner"
+                                else "von Hand angelegt" if z["bewerbung_ordner"] else "noch kein Anschreiben")
+    return zeilen
 
 
 @app.post("/api/stellen/{stelle_id:path}/entscheidung")
@@ -118,6 +125,25 @@ def anschreiben_pdf(stelle_id: str):
     if not pdf:
         raise HTTPException(404, "Noch kein PDF")
     return FileResponse(pdf, media_type="application/pdf")
+
+
+@app.post("/api/vorschau")
+def vorschau(entwurf: anschreiben.Entwurf):
+    """Letter PDF for a draft (also one edited by hand), without approving or saving anything."""
+    try:
+        pdf, seiten = anschreiben.vorschau(anschreiben.bewerbungen_dir(), entwurf.model_dump())
+    except subprocess.CalledProcessError:
+        raise HTTPException(422, "LaTeX konnte den Entwurf nicht setzen")
+    return Response(pdf, media_type="application/pdf", headers={"X-Seiten": str(seiten)})
+
+
+@app.get("/api/anschreiben/{stelle_id:path}/datei/{name}")
+def anschreiben_datei(stelle_id: str, name: str):
+    """Only files the workflow created itself (never a path from the request)."""
+    for d in anschreiben.zustand(graph(), stelle_id)["dateien"]:
+        if pathlib.Path(d).name == name:
+            return FileResponse(d, media_type="application/pdf", filename=name, content_disposition_type="inline")
+    raise HTTPException(404, "Unbekannte Datei")
 
 
 @app.get("/api/anschreiben/{stelle_id:path}")

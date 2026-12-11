@@ -33,6 +33,7 @@
   .chip { display: inline-block; font-size: .72rem; font-weight: 600; padding: .05rem .5rem; border-radius: 99px; margin-top: .25rem; }
   .chip.bewerben, .chip.fertig { background: var(--ok-soft); color: #13724c; }
   .chip.vormerken, .chip.offen { background: var(--warn-soft); color: #8a5d05; }
+  .chip.arbeit { background: var(--brand-soft); color: #4040b0; }
   .chip.nichts { background: var(--bad-soft); color: #a32a40; }
   section { overflow-y: auto; padding: 2rem 2.5rem; }
   .inhalt { max-width: 56rem; margin: 0 auto; }
@@ -66,6 +67,14 @@
   .brief input, .brief textarea { display: block; width: 100%; margin-top: .25rem; font: 16px/1.65 Georgia, "Times New Roman", serif;
                                   color: var(--ink); text-transform: none; letter-spacing: 0; background: #fff; }
   .brief .brieftext { min-height: 26rem; }
+  .dateien { list-style: none; padding: 0; display: grid; gap: .4rem; }
+  .dateien a { display: block; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; text-decoration: none; }
+  .dateien a::before { content: "📄 "; }
+  .pdf { width: 100%; height: 80vh; border: 1px solid var(--line); border-radius: 10px; margin-top: 1rem; background: #fff; }
+  details { margin-top: 1rem; }
+  summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+  .frueher { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; }
+  .brieftext-lesen { white-space: pre-wrap; font-family: Georgia, serif; color: #444; }
   .zeile { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: .6rem 0; }
   .laeuft { display: flex; align-items: center; gap: .7rem; color: var(--muted); }
   .laeuft::before { content: ""; width: 1rem; height: 1rem; border: 3px solid var(--brand-soft); border-top-color: var(--brand);
@@ -93,7 +102,7 @@
       <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
         {{ s.titel }}<small>{{ [s.firma, s.ort].filter(Boolean).join(" · ") }}</small>
         <span v-if="s.entscheidung && ansicht !== 'bewerben'" class="chip" :class="s.entscheidung">{{ s.entscheidung }}</span>
-        <span v-if="ansicht === 'bewerben'" class="chip" :class="s.bewerbung_ordner ? 'fertig' : 'offen'">{{ s.bewerbung_ordner ? 'Anschreiben angelegt' : 'noch kein Anschreiben' }}</span>
+        <span v-if="ansicht === 'bewerben'" class="chip" :class="{ 'fertig': 'fertig', 'in Arbeit': 'arbeit', 'von Hand angelegt': 'fertig' }[s.anschreiben] || 'offen'">{{ s.anschreiben }}</span>
       </button>
       </div>
     </nav>
@@ -158,18 +167,37 @@
               <label for="wunsch">Änderungswunsch</label>
               <textarea id="wunsch" v-model="text" placeholder="z. B. „zweiten Absatz kürzen, Kubernetes-Projekt erwähnen“ – oder oben direkt im Text ändern"></textarea>
               <div class="zeile">
+                <button @click="vorschauZeigen">PDF-Vorschau</button>
                 <button @click="schritt('ueberarbeiten')">Überarbeiten</button>
                 <button class="gut" @click="schritt('freigeben')">Freigeben und PDF bauen</button>
               </div>
             </template>
             <p v-if="az.schritt === 'laeuft'" class="laeuft">Ein Schritt läuft gerade (z. B. in einem anderen Tab) …</p>
+            <p v-if="vorschauUrl && vorschauSeiten > 1 && az.schritt === 'pruefen'" class="fehler">
+              Das Anschreiben hat {{ vorschauSeiten }} Seiten – kürzen (oder „Überarbeiten“ mit „auf eine Seite kürzen“).</p>
+            <iframe v-if="vorschauUrl && az.schritt === 'pruefen'" :src="vorschauUrl" class="pdf" title="PDF-Vorschau des Anschreibens"></iframe>
+            <details v-if="az.entwuerfe.length > 1 && az.schritt === 'pruefen'">
+              <summary>Frühere Entwürfe ({{ az.entwuerfe.length - 1 }})</summary>
+              <div v-for="(e, i) in az.entwuerfe.slice(0, -1)" class="frueher">
+                <p class="meta">Entwurf {{ i + 1 }} · {{ e.modell }}<span v-if="e.usd"> · {{ cent(e.usd) }}</span></p>
+                <div class="brieftext-lesen">{{ e.entwurf.anrede }}
+
+{{ e.entwurf.absaetze.join("\n\n") }}</div>
+              </div>
+            </details>
             <template v-if="az.schritt === 'fehler'">
               <p class="fehler">Der letzte Schritt ist fehlgeschlagen. Deine Eingaben sind gespeichert.</p>
               <button class="primaer" @click="schritt('weiter')">Erneut versuchen</button>
             </template>
             <template v-if="az.schritt === 'fertig'">
-              <p>Fertig: <a :href="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" target="_blank">Bewerbungsmappe öffnen</a>
-                <span class="meta"> · Ordner {{ az.ordner }}</span></p>
+              <p>Fertig. Dateien zum Hochladen <span class="meta">(Ordner {{ az.ordner }}/einreichen)</span>:</p>
+              <ul v-if="az.dateien.length" class="dateien">
+                <li v-for="d in az.dateien.map(p => p.split('/').pop())">
+                  <a :href="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/datei/${encodeURIComponent(d)}`" target="_blank">{{ d }}</a>
+                </li>
+              </ul>
+              <p v-else><a :href="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" target="_blank">Bewerbungsmappe öffnen</a></p>
+              <iframe :src="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" class="pdf" title="Bewerbungsmappe"></iframe>
               <p class="meta">Den Taskz-Task legt der /jobsuche-Skill bei „fertig“ an.</p>
             </template>
           </template>
@@ -190,9 +218,10 @@
 <script>
 Vue.createApp({
   data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "",
-                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null }),
+                 az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0 }),
   watch: {
     az(z) {  // fresh editable copy of the latest draft
+      if (this.vorschauUrl) { URL.revokeObjectURL(this.vorschauUrl); this.vorschauUrl = null; }
       const e = z?.entwuerfe?.length ? z.entwuerfe[z.entwuerfe.length - 1].entwurf : null;
       this.bearbeitet = e && { empfaenger: e.empfaenger.join("\n"), betreff: e.betreff, anrede: e.anrede,
                                text: e.absaetze.join("\n\n") };
@@ -221,6 +250,20 @@ Vue.createApp({
       await this.zustandLaden();
       if (this.az.modell) this.modell = this.az.modell;
     },
+    bearbeiteterEntwurf() {
+      const b = this.bearbeitet;
+      return { empfaenger: b.empfaenger.split("\n").map(z => z.trim()).filter(Boolean), betreff: b.betreff.trim(),
+               anrede: b.anrede.trim(), absaetze: b.text.split(/\n\s*\n/).map(a => a.trim()).filter(Boolean) };
+    },
+    async vorschauZeigen() {
+      this.fehler = "";
+      const r = await fetch("/api/vorschau", { method: "POST", headers: { "Content-Type": "application/json" },
+                                               body: JSON.stringify(this.bearbeiteterEntwurf()) });
+      if (!r.ok) { this.fehler = "Vorschau fehlgeschlagen: " + (await r.json()).detail; return; }
+      if (this.vorschauUrl) URL.revokeObjectURL(this.vorschauUrl);
+      this.vorschauSeiten = Number(r.headers.get("X-Seiten"));
+      this.vorschauUrl = URL.createObjectURL(await r.blob());
+    },
     cent(usd) { return `${(usd * 100).toLocaleString("de-DE", { maximumFractionDigits: 2 })} US-Cent`; },
     async zustandLaden() {
       const id = this.aktiv.id;
@@ -240,9 +283,7 @@ Vue.createApp({
       }
       let entwurf = null;
       if (this.bearbeitet && (aktion === "ueberarbeiten" || aktion === "freigeben")) {
-        const b = this.bearbeitet;
-        entwurf = { empfaenger: b.empfaenger.split("\n").map(z => z.trim()).filter(Boolean), betreff: b.betreff.trim(),
-                    anrede: b.anrede.trim(), absaetze: b.text.split(/\n\s*\n/).map(a => a.trim()).filter(Boolean) };
+        entwurf = this.bearbeiteterEntwurf();
         if (aktion === "freigeben" && JSON.stringify(entwurf).includes("[TODO")
             && !confirm("Im Anschreiben steht noch ein [TODO]. Trotzdem freigeben?")) return;
       }
@@ -259,7 +300,7 @@ Vue.createApp({
           return;
         }
         this.az = d; this.text = "";
-        if (aktion === "start") await this.laden();
+        if (aktion === "start" || d.schritt === "fertig") await this.laden();  // refresh the status chips
       } finally { this.laeuft = false; }
     },
     async entscheiden(entscheidung) {

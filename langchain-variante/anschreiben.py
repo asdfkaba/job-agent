@@ -42,7 +42,8 @@ Regeln:
   Fehlt etwas Konkretes, setze ein sichtbares [TODO: ...] statt etwas zu erfinden.
 - Ansprechpartner aus der Anzeige verwenden, sonst „Sehr geehrte Damen und Herren,“.
 - Ist die Anzeige ein Vermittlungsvorschlag der Bundesagentur für Arbeit, die BA im Anschreiben nicht erwähnen.
-- Kurz und konkret: 3-4 Absätze, keine Floskeln, keine Aufzählung aller Kenntnisse.
+- Kurz und konkret: 3-4 Absätze, insgesamt höchstens 250 Wörter (muss auf eine Seite passen), keine Floskeln,
+  keine Aufzählung aller Kenntnisse.
 - Keine Grußformel, keinen Namen und keine Unterschrift schreiben; die stehen in der Vorlage."""
 
 
@@ -72,6 +73,7 @@ class Zustand(TypedDict, total=False):
     wunsch: str
     freigegeben: bool
     pdf: str
+    dateien: list[str]  # single PDFs in <ordner>/einreichen/
 
 
 def llm(modell):
@@ -166,7 +168,18 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
         vorlage = (bewerbungen / "template/anschreiben/main.tex").read_text(encoding="utf-8")
         (ordner / "anschreiben/main.tex").write_text(main_tex(vorlage, z["entwuerfe"][-1]["entwurf"]), encoding="utf-8")
         subprocess.run(["bash", "build.sh"], cwd=ordner, check=True, capture_output=True)
-        return {"pdf": str(ordner / "bewerbungsmappe_max_muster.pdf")}
+        mappe = next(ordner.glob("bewerbungsmappe_*.pdf"))
+        # Single files for portals with separate uploads; names follow the combined PDF from build.sh.
+        name = "_".join(w.capitalize() for w in mappe.stem.removeprefix("bewerbungsmappe_").split("_"))
+        einreichen = ordner / "einreichen"
+        einreichen.mkdir(exist_ok=True)
+        dateien = []
+        for quelle, art in [(mappe, "Bewerbungsmappe"), (ordner / "anschreiben/Anschreiben.pdf", "Anschreiben"),
+                            (ordner / "ll/Lebenslauf.pdf", "Lebenslauf"), (ordner / "Abschlusszeugnis_de.pdf", "Zeugnis")]:
+            ziel = einreichen / f"{art}_{name}.pdf"
+            shutil.copyfile(quelle, ziel)
+            dateien.append(str(ziel))
+        return {"pdf": str(mappe), "dateien": dateien}
 
     g = StateGraph(Zustand)
     for name, f in [("ordner_anlegen", ordner_anlegen), ("analysieren", analysieren), ("fragen", fragen),
@@ -187,9 +200,27 @@ def spalte_anlegen(con):
         con.execute("ALTER TABLE stellen ADD COLUMN bewerbung_ordner TEXT")  # folder under ~/Bewerbungen
 
 
+def bewerbungen_dir():
+    return pathlib.Path(os.environ.get("BEWERBUNGEN_DIR", pathlib.Path.home() / "Bewerbungen"))
+
+
+def vorschau(bewerbungen, entwurf):
+    """PDF of the letter alone and its page count, built in a temp copy of the template; nothing else changes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        ordner = pathlib.Path(tmp) / "anschreiben"
+        shutil.copytree(bewerbungen / "template/anschreiben", ordner)
+        datei = ordner / "main.tex"
+        datei.write_text(main_tex(datei.read_text(encoding="utf-8"), Entwurf(**entwurf).model_dump()), encoding="utf-8")
+        subprocess.run(["lualatex", "-interaction=nonstopmode", "-halt-on-error", "--jobname=Anschreiben", "main.tex"],
+                       cwd=ordner, check=True, capture_output=True, timeout=60)
+        pdf = ordner / "Anschreiben.pdf"
+        info = subprocess.run(["pdfinfo", str(pdf)], check=True, capture_output=True, text=True).stdout
+        return pdf.read_bytes(), int(re.search(r"^Pages:\s+(\d+)", info, re.M).group(1))
+
+
 def oeffnen(con):
     """Compiled graph with CV, personal rules and the persistent checkpointer (paths from ../.env or defaults)."""
-    bewerbungen = pathlib.Path(os.environ.get("BEWERBUNGEN_DIR", pathlib.Path.home() / "Bewerbungen"))
+    bewerbungen = bewerbungen_dir()
     lebenslauf = eigen.lebenslauf_text(bewerbungen / "template/ll/Lebenslauf.pdf")
     regeln = REGELN + "\n\n" + (HERE.parent / "anschreiben-regeln.md").read_text(encoding="utf-8")
     saver = SqliteSaver(sqlite3.connect(os.environ.get("ANSCHREIBEN_DB", str(HERE.parent / "anschreiben.db")),
@@ -243,6 +274,7 @@ def zustand(graph, stelle_id):
         schritt = "fehler" if s.next else "fertig"
     return {"schritt": schritt, "modell": v.get("modell"), "analyse": v.get("analyse"),
             "entwuerfe": v.get("entwuerfe", []), "ordner": v.get("ordner"), "pdf": v.get("pdf"),
+            "dateien": v.get("dateien", []),
             "kosten_usd": sum(k["usd"] for k in v.get("kosten", []))}
 
 
@@ -291,7 +323,9 @@ def selfcheck():
             bew = pathlib.Path(tmp)
             (bew / "template/anschreiben").mkdir(parents=True)
             (bew / "template/anschreiben/main.tex").write_text(vorlage)
-            (bew / "template/build.sh").write_text("touch bewerbungsmappe_max_muster.pdf\n")
+            (bew / "template/ll").mkdir()
+            (bew / "template/Abschlusszeugnis_de.pdf").write_text("z")
+            (bew / "template/build.sh").write_text("touch bewerbungsmappe_max_muster.pdf anschreiben/Anschreiben.pdf ll/Lebenslauf.pdf\n")
             con = sqlite3.connect(":memory:")
             con.execute("CREATE TABLE stellen (id TEXT, firma TEXT, titel TEXT, anzeige_text TEXT, duplikat_von TEXT)")
             con.execute("INSERT INTO stellen VALUES ('s1', 'Föo GmbH', 'Python Dev (m/w/d)', 'Python', NULL)")
@@ -309,7 +343,9 @@ def selfcheck():
             assert z["schritt"] == "fertig" and z["pdf"].endswith(".pdf") and z["kosten_usd"] == 0.0
             assert [e["modell"] for e in z["entwuerfe"]] == ["m2", "m2", "von Hand"], z["entwuerfe"]
             ordner = bew / "foo-gmbh-python-dev-m-w-d"
-            assert (ordner / "bewerbungsmappe_max_muster.pdf").exists()
+            assert [pathlib.Path(d).name for d in z["dateien"]] == [
+                "Bewerbungsmappe_Max_Muster.pdf", "Anschreiben_Max_Muster.pdf", "Lebenslauf_Max_Muster.pdf", "Zeugnis_Max_Muster.pdf"]
+            assert all(pathlib.Path(d).exists() for d in z["dateien"])
             assert "Kürzer.\n\nVon Hand." in (ordner / "anschreiben/main.tex").read_text()
             assert (bew / "template/anschreiben/main.tex").read_text() == vorlage  # template untouched
             assert con.execute("SELECT bewerbung_ordner FROM stellen").fetchone()[0] == ordner.name
