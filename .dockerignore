@@ -1,7 +1,0 @@
-.env
-.venv
-*.db
-kriterien.md
-job-agent-projektplan.md
-.git
-__pycache__

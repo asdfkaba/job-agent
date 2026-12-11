@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Job-Agent – Entscheiden</title>
+<title>Job-Agent</title>
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <style>
   body { font: 15px/1.5 system-ui, sans-serif; margin: 0; color: #222; }
@@ -21,6 +21,11 @@
   .bewertung { border-left: 3px solid #88a; padding-left: .8rem; margin: .8rem 0; }
   .fehler { color: #b00; }
   .umschalter { display: block; padding: .6rem 1rem; border-bottom: 1px solid #ddd; background: #f6f6f6; }
+  .anschreiben { border: 1px solid #ccd; padding: 1rem; margin: 1rem 0; background: #f8f9ff; }
+  .anschreiben textarea { width: 100%; min-height: 6rem; font: inherit; box-sizing: border-box; }
+  .anschreiben input[list] { width: 22rem; font: inherit; }
+  .brief { background: #fff; border: 1px solid #ddd; padding: 1rem; white-space: pre-wrap; }
+  .zeile { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .5rem 0; }
 </style>
 </head>
 <body>
@@ -32,11 +37,12 @@
           <option value="offen">Offen</option>
           <option value="aussortiert">Aussortiert (Stichprobe des Vorfilters)</option>
           <option value="ohne_grund">Entschieden, ohne Grund</option>
+          <option value="bewerben">Bewerben (Anschreiben)</option>
         </select>
       </label>
       <p v-if="!offen.length" style="padding: 0 1rem">Keine Stellen in dieser Ansicht.</p>
       <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
-        {{ s.titel }}<br><small>{{ s.firma }} · {{ s.ort }}<span v-if="s.entscheidung"> · {{ s.entscheidung }}</span></small>
+        {{ s.titel }}<br><small>{{ s.firma }} · {{ s.ort }}<span v-if="s.entscheidung && ansicht !== 'bewerben'"> · {{ s.entscheidung }}</span><span v-if="ansicht === 'bewerben'"> · {{ s.bewerbung_ordner ? 'Anschreiben angelegt' : 'noch kein Anschreiben' }}</span></small>
       </button>
     </nav>
     <section>
@@ -52,6 +58,7 @@
           <div>{{ b.begruendung }}</div>
         </div>
         <button @click="ergebnis = null">Weiter</button>
+        <button v-if="ergebnis.entscheidung === 'bewerben'" @click="zumAnschreiben(ergebnis.stelle)">Zum Anschreiben</button>
       </template>
       <template v-else-if="aktiv">
         <p v-if="ansicht === 'aussortiert'" class="meta">Vom Vorfilter aussortiert. Ablehnen bestätigt das, Bewerben/Vormerken holt die Stelle zurück.</p>
@@ -61,7 +68,57 @@
           {{ aktiv.firma }} · {{ aktiv.ort }}<span v-if="aktiv.frist"> · Frist {{ aktiv.frist }}</span>
           <span v-if="aktiv.url"> · <a :href="aktiv.url" target="_blank" rel="noopener noreferrer">Anzeige öffnen</a></span>
         </p>
-        <div class="actions">
+        <div v-if="ansicht === 'bewerben'" class="anschreiben" aria-live="polite">
+          <h2>Anschreiben</h2>
+          <datalist id="modelle"><option v-for="m in modelle" :value="m.id">{{ m.preis }}</option></datalist>
+          <p v-if="laeuft" class="meta">Das Modell arbeitet … (10–60 Sekunden)</p>
+          <template v-else-if="az">
+            <div v-if="az.schritt !== 'fertig' && !(az.schritt === 'keiner' && aktiv.bewerbung_ordner)" class="zeile">
+              <label>Modell <input list="modelle" v-model="modell" aria-describedby="preis"></label>
+              <small id="preis" class="meta">{{ preis }}</small>
+            </div>
+            <p v-if="az.schritt === 'keiner' && aktiv.bewerbung_ordner">Von Hand angelegt: Ordner <code>{{ aktiv.bewerbung_ordner }}</code></p>
+            <template v-else-if="az.schritt === 'keiner'">
+              <p>Legt den Ordner aus <code>template/</code> an, analysiert die Anzeige und stellt dir Fragen.</p>
+              <button @click="schritt('start')">Anschreiben starten</button>
+            </template>
+            <template v-if="az.schritt === 'fragen'">
+              <h3>Anforderungen</h3><ul><li v-for="x in az.analyse.anforderungen">{{ x }}</li></ul>
+              <h3>Passt</h3><ul><li v-for="x in az.analyse.passt">{{ x }}</li></ul>
+              <h3>Lücken</h3><ul><li v-for="x in az.analyse.luecken">{{ x }}</li></ul>
+              <h3>Fragen an dich</h3><ol><li v-for="x in az.analyse.fragen">{{ x }}</li></ol>
+              <label for="antwort">Deine Antworten</label>
+              <textarea id="antwort" v-model="text"></textarea>
+              <button @click="schritt('antworten')">Entwurf schreiben</button>
+            </template>
+            <template v-if="az.schritt === 'pruefen'">
+              <p class="meta">Entwurf {{ az.entwuerfe.length }} von {{ entwurf.modell }}</p>
+              <div class="brief">{{ entwurf.entwurf.empfaenger.join("\n") }}
+
+<strong>{{ entwurf.entwurf.betreff }}</strong>
+
+{{ entwurf.entwurf.anrede }}
+
+{{ entwurf.entwurf.absaetze.join("\n\n") }}</div>
+              <label for="wunsch">Änderungswunsch</label>
+              <textarea id="wunsch" v-model="text" placeholder="z. B. „zweiten Absatz kürzen, Kubernetes-Projekt erwähnen“"></textarea>
+              <div class="zeile">
+                <button @click="schritt('ueberarbeiten')">Überarbeiten</button>
+                <button @click="schritt('freigeben')">Freigeben und PDF bauen</button>
+              </div>
+            </template>
+            <template v-if="az.schritt === 'fehler'">
+              <p class="fehler">Der letzte Schritt ist fehlgeschlagen. Deine Eingaben sind gespeichert.</p>
+              <button @click="schritt('weiter')">Erneut versuchen</button>
+            </template>
+            <template v-if="az.schritt === 'fertig'">
+              <p>Fertig: <a :href="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" target="_blank">Bewerbungsmappe öffnen</a>
+                <span class="meta"> · Ordner {{ az.ordner }}</span></p>
+              <p class="meta">Den Taskz-Task legt der /jobsuche-Skill bei „fertig“ an.</p>
+            </template>
+          </template>
+        </div>
+        <div v-if="ansicht !== 'bewerben'" class="actions">
           <input ref="grund" v-model="grund" placeholder="Grund (Pflicht beim Ablehnen, z. B. „nur Frontend“)" aria-label="Grund">
           <button @click="entscheiden('bewerben')">Bewerben</button>
           <button @click="entscheiden('vormerken')">Vormerken</button>
@@ -76,14 +133,58 @@
 </div>
 <script>
 Vue.createApp({
-  data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "" }),
-  async mounted() { await this.laden(); },
+  data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "",
+                 az: null, laeuft: false, modell: "", modelle: [], text: "" }),
+  computed: {
+    entwurf() { return this.az.entwuerfe[this.az.entwuerfe.length - 1]; },
+    preis() {
+      const m = this.modelle.find(m => m.id === this.modell);
+      return m ? (m.preis && `${m.preis} pro Mio. Tokens (ein/aus)`) : "Unbekanntes Modell";
+    },
+  },
+  async mounted() {
+    await this.laden();
+    const r = await fetch("/api/modelle");
+    if (r.ok) { const d = await r.json(); this.modelle = d.modelle; this.modell = d.standard; }
+  },
   methods: {
     async laden() {
       const r = await fetch(`/api/offen?ansicht=${this.ansicht}`);
       this.offen = await r.json();
     },
-    waehlen(s) { this.aktiv = s; this.grund = ""; this.ergebnis = null; this.fehler = ""; },
+    async waehlen(s) {
+      this.aktiv = s; this.grund = ""; this.ergebnis = null; this.fehler = ""; this.az = null; this.text = "";
+      if (this.ansicht !== "bewerben") return;
+      const r = await fetch(`/api/anschreiben/${encodeURIComponent(s.id)}`);
+      this.az = await r.json();
+      if (this.az.modell) this.modell = this.az.modell;
+    },
+    async zumAnschreiben(s) {
+      this.ansicht = "bewerben"; this.ergebnis = null;
+      await this.laden();
+      await this.waehlen(this.offen.find(x => x.id === s.id) || s);
+    },
+    async schritt(aktion) {
+      if ((aktion === "antworten" || aktion === "ueberarbeiten") && !this.text.trim()) {
+        this.fehler = "Bitte zuerst etwas eintragen."; return;
+      }
+      this.fehler = ""; this.laeuft = true;
+      try {
+        const r = await fetch(`/api/anschreiben/${encodeURIComponent(this.aktiv.id)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ aktion, text: this.text, modell: this.modell }),
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          this.fehler = `Fehlgeschlagen: ${d.detail}`;
+          const z = await fetch(`/api/anschreiben/${encodeURIComponent(this.aktiv.id)}`);
+          this.az = await z.json();
+          return;
+        }
+        this.az = d; this.text = "";
+        if (aktion === "start") await this.laden();
+      } finally { this.laeuft = false; }
+    },
     async entscheiden(entscheidung) {
       const s = this.aktiv;
       if (entscheidung === "nichts" && !this.grund.trim()) {

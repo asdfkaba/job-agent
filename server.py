@@ -1,20 +1,30 @@
-"""Web UI backend: decide on open job postings before seeing any rater's assessment.
+"""Web UI backend: decide on open job postings blind, then run the cover-letter workflow for "bewerben".
 
-Run:  .venv/bin/uvicorn server:app --host 127.0.0.1 --port 8000
-DB path from env JOBSUCHE_DB (default ~/Bewerbungen/jobsuche/jobsuche.db).
+Run:  uv run --project langchain-variante uvicorn server:app --host 127.0.0.1 --port 8000
+DB path from env JOBSUCHE_DB (default ~/Bewerbungen/jobsuche/jobsuche.db); LLM settings from .env.
 """
+import functools
+import json
 import os
 import pathlib
 import sqlite3
+import sys
+import threading
+import urllib.request
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+import agent
 from agent import AUSSORTIERT_SQL, OFFEN_SQL
 
 HERE = pathlib.Path(__file__).parent
+sys.path.insert(0, str(HERE / "langchain-variante"))
+import anschreiben  # noqa: E402
+
+agent.load_env()
 DB_FILE = os.environ.get("JOBSUCHE_DB", str(pathlib.Path.home() / "Bewerbungen/jobsuche/jobsuche.db"))
 
 app = FastAPI()
@@ -42,11 +52,20 @@ SELECT id, firma, titel, ort, frist, url, anzeige_text, entscheidung FROM stelle
 WHERE entscheidung IS NOT NULL AND grund IS NULL AND duplikat_von IS NULL
 ORDER BY CASE entscheidung WHEN 'nichts' THEN 0 WHEN 'vormerken' THEN 1 ELSE 2 END, firma, titel  -- rejections first
 """
-ANSICHTEN = {"offen": OFFEN_SQL, "aussortiert": AUSSORTIERT_SQL, "ohne_grund": OHNE_GRUND_SQL}
+# Postings to apply to; those without a cover letter first.
+BEWERBEN_SQL = """
+SELECT id, firma, titel, ort, frist, url, anzeige_text, entscheidung, bewerbung_ordner FROM stellen
+WHERE entscheidung = 'bewerben' AND duplikat_von IS NULL
+ORDER BY bewerbung_ordner IS NOT NULL, firma, titel
+"""
+ANSICHTEN = {"offen": OFFEN_SQL, "aussortiert": AUSSORTIERT_SQL, "ohne_grund": OHNE_GRUND_SQL, "bewerben": BEWERBEN_SQL}
+
+with sqlite3.connect(DB_FILE) as _con:
+    anschreiben.spalte_anlegen(_con)
 
 
 @app.get("/api/offen")
-def offen(ansicht: Literal["offen", "aussortiert", "ohne_grund"] = "offen"):
+def offen(ansicht: Literal["offen", "aussortiert", "ohne_grund", "bewerben"] = "offen"):
     """Postings for one list: open, dropped by the /jobsuche pre-filter (spot check), or decided without reason."""
     with db() as con:
         return [dict(r) for r in con.execute(ANSICHTEN[ansicht])]
@@ -72,3 +91,61 @@ def bewertungen(stelle_id, con):
     return [dict(r) for r in con.execute(
         "SELECT bewerter, datum, einschaetzung, begruendung, gelesen FROM bewertungen"
         " WHERE stelle_id = ? ORDER BY datum, rowid", (stelle_id,))]
+
+
+# --- Cover-letter workflow (langchain-variante/anschreiben.py) ---
+
+LOCK = threading.Lock()  # one workflow step at a time; steps take 10-60 s and share one DB connection
+
+
+@functools.cache
+def graph():
+    """Built on first use: reads the CV PDF and the rules file."""
+    return anschreiben.oeffnen(sqlite3.connect(DB_FILE, check_same_thread=False))
+
+
+class Schritt(BaseModel):
+    aktion: Literal["start", "antworten", "ueberarbeiten", "freigeben", "weiter"]
+    text: str | None = None
+    modell: str | None = None
+
+
+@app.get("/api/anschreiben/{stelle_id:path}/pdf")
+def anschreiben_pdf(stelle_id: str):
+    pdf = anschreiben.zustand(graph(), stelle_id)["pdf"]
+    if not pdf:
+        raise HTTPException(404, "Noch kein PDF")
+    return FileResponse(pdf, media_type="application/pdf")
+
+
+@app.get("/api/anschreiben/{stelle_id:path}")
+def anschreiben_zustand(stelle_id: str):
+    return anschreiben.zustand(graph(), stelle_id)
+
+
+@app.post("/api/anschreiben/{stelle_id:path}")
+def anschreiben_schritt(stelle_id: str, s: Schritt):
+    if s.aktion in ("antworten", "ueberarbeiten") and not (s.text or "").strip():
+        raise HTTPException(422, "Text fehlt")
+    with LOCK:
+        try:
+            anschreiben.ausfuehren(graph(), stelle_id, s.aktion, s.text, s.modell)
+        except anschreiben.FalscherSchritt as e:
+            raise HTTPException(409, str(e))
+        except Exception as e:  # the step stays retryable via "weiter"; show the cause instead of a bare 500
+            raise HTTPException(502, f"{type(e).__name__}: {str(e)[:300]}")
+        return anschreiben.zustand(graph(), stelle_id)
+
+
+@app.get("/api/modelle")
+@functools.cache
+def modelle():
+    """Models for the picker: OpenRouter's tool-capable models with prices, else just the configured one."""
+    standard = anschreiben.standard_modell()
+    if "openrouter.ai" not in os.environ["LLM_BASE_URL"]:
+        return {"standard": standard, "modelle": [{"id": standard, "preis": ""}]}
+    with urllib.request.urlopen("https://openrouter.ai/api/v1/models?supported_parameters=tools", timeout=20) as r:
+        daten = json.load(r)["data"]
+    return {"standard": standard, "modelle": sorted(
+        ({"id": m["id"], "preis": f"{float(m['pricing']['prompt']) * 1e6:.2f} / {float(m['pricing']['completion']) * 1e6:.2f} $"}
+         for m in daten), key=lambda m: m["id"])}

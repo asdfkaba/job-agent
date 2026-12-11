@@ -82,9 +82,17 @@ def llm(modell):
                       max_tokens=8000)
 
 
+def strukturiert(modell, schema, messages):
+    r = llm(modell).with_structured_output(schema, method="function_calling").invoke(messages)
+    if r is None:  # some models answer in plain text instead of calling the schema tool
+        raise RuntimeError(f"{modell} hat kein strukturiertes Ergebnis geliefert; erneut versuchen oder anderes Modell wählen")
+    return r
+
+
 def tex(s):
     """Escape LaTeX special characters in model output."""
-    return re.sub(r"([&%$#_{}])", r"\\\1", s).replace("~", r"\textasciitilde{}").replace("^", r"\^{}")
+    s = re.sub(r"([&%$#_{}])", r"\\\1", s).replace("~", r"\textasciitilde{}").replace("^", r"\^{}")
+    return s.replace("[", "{[}")  # after "\\" a "[" would be read as a spacing argument like \\[2pt]
 
 
 def main_tex(vorlage, e):
@@ -114,7 +122,7 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
 
     def analysieren(z: Zustand):
         firma, titel, text = stelle(z["stelle_id"])
-        a = llm(z["modell"]).with_structured_output(Analyse, method="function_calling").invoke([
+        a = strukturiert(z["modell"], Analyse, [
             ("system", regeln),
             ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
                      "Analysiere die Passung und stelle die Fragen, die du für ein gutes Anschreiben brauchst.")])
@@ -129,7 +137,7 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
         bisher = z.get("entwuerfe", [])
         auftrag = (f"Bisheriger Entwurf:\n{bisher[-1]['entwurf']}\n\nÄnderungswunsch: {z['wunsch']}"
                    if bisher else "Schreibe den Entwurf.")
-        e = llm(z["modell"]).with_structured_output(Entwurf, method="function_calling").invoke([
+        e = strukturiert(z["modell"], Entwurf, [
             ("system", regeln),
             ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
                      f"Analyse: {z['analyse']}\n\nAntworten des Bewerbers: {z['antworten']}\n\n{auftrag}")])
@@ -143,8 +151,9 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
 
     def bauen(z: Zustand):
         ordner = pathlib.Path(z["ordner"])
-        datei = ordner / "anschreiben/main.tex"
-        datei.write_text(main_tex(datei.read_text(encoding="utf-8"), z["entwuerfe"][-1]["entwurf"]), encoding="utf-8")
+        # Always fill the untouched template, so a retry after a failed build starts clean.
+        vorlage = (bewerbungen / "template/anschreiben/main.tex").read_text(encoding="utf-8")
+        (ordner / "anschreiben/main.tex").write_text(main_tex(vorlage, z["entwuerfe"][-1]["entwurf"]), encoding="utf-8")
         subprocess.run(["bash", "build.sh"], cwd=ordner, check=True, capture_output=True)
         return {"pdf": str(ordner / "bewerbungsmappe_max_muster.pdf")}
 
@@ -167,19 +176,75 @@ def spalte_anlegen(con):
         con.execute("ALTER TABLE stellen ADD COLUMN bewerbung_ordner TEXT")  # folder under ~/Bewerbungen
 
 
-def ausgeben(graph, cfg):
-    s = graph.get_state(cfg)
-    if not s.interrupts:
-        print("fertig:", s.values.get("pdf", "(kein PDF)"))
-        return
-    w = s.interrupts[0].value
-    if w["schritt"] == "fragen":
-        for k in ("anforderungen", "passt", "luecken", "fragen"):
-            print(f"\n{k.upper()}:\n" + "\n".join(f"- {x}" for x in w["analyse"][k]))
+def oeffnen(con):
+    """Compiled graph with CV, personal rules and the persistent checkpointer (paths from ../.env or defaults)."""
+    bewerbungen = pathlib.Path(os.environ.get("BEWERBUNGEN_DIR", pathlib.Path.home() / "Bewerbungen"))
+    lebenslauf = eigen.lebenslauf_text(bewerbungen / "template/ll/Lebenslauf.pdf")
+    regeln = REGELN + "\n\n" + (HERE.parent / "anschreiben-regeln.md").read_text(encoding="utf-8")
+    saver = SqliteSaver(sqlite3.connect(os.environ.get("ANSCHREIBEN_DB", str(HERE.parent / "anschreiben.db")),
+                                        check_same_thread=False))
+    return graph_bauen(con, bewerbungen, lebenslauf, regeln).compile(checkpointer=saver)
+
+
+def standard_modell():
+    return os.environ.get("ANSCHREIBEN_MODEL") or os.environ["LLM_MODEL"]
+
+
+ERLAUBT = {"keiner": {"start"}, "fragen": {"antworten"}, "pruefen": {"ueberarbeiten", "freigeben"},
+           "fehler": {"weiter"}, "fertig": set()}
+
+
+class FalscherSchritt(ValueError):
+    pass
+
+
+def ausfuehren(graph, stelle_id, aktion, text=None, modell=None):
+    """One user action; the graph runs until its next pause (or raises, leaving the failed step to retry)."""
+    cfg = {"configurable": {"thread_id": stelle_id}}
+    schritt = zustand(graph, stelle_id)["schritt"]
+    if aktion not in ERLAUBT[schritt]:  # e.g. a resume while a failed step waits would silently re-run that step
+        raise FalscherSchritt(f"„{aktion}“ geht nicht im Schritt „{schritt}“")
+    if aktion == "start":
+        graph.invoke({"stelle_id": stelle_id, "modell": modell or standard_modell()}, cfg)
+    elif aktion == "antworten":
+        graph.invoke(Command(resume={"text": text, "modell": modell}), cfg)
+    elif aktion == "ueberarbeiten":
+        graph.invoke(Command(resume={"aktion": "ueberarbeiten", "text": text, "modell": modell}), cfg)
+    elif aktion == "freigeben":
+        graph.invoke(Command(resume={"aktion": "freigeben"}), cfg)
+    elif aktion == "weiter":
+        if modell:
+            graph.update_state(cfg, {"modell": modell})
+        graph.invoke(None, cfg)  # re-runs the step that raised
     else:
-        e = w["entwurf"]["entwurf"]
-        print(f"\n[{w['entwurf']['modell']}]\n" + "\n".join(e["empfaenger"]) + f"\n\nBetreff: {e['betreff']}\n\n{e['anrede']}\n\n"
-              + "\n\n".join(e["absaetze"]))
+        raise ValueError(aktion)
+
+
+def zustand(graph, stelle_id):
+    """Where the workflow stands: keiner, fragen, pruefen, fehler (a step raised; retry with weiter) or fertig."""
+    s = graph.get_state({"configurable": {"thread_id": stelle_id}})
+    v = s.values
+    if not v:
+        schritt = "keiner"
+    elif s.interrupts:
+        schritt = s.interrupts[0].value["schritt"]
+    else:
+        schritt = "fehler" if s.next else "fertig"
+    return {"schritt": schritt, "modell": v.get("modell"), "analyse": v.get("analyse"),
+            "entwuerfe": v.get("entwuerfe", []), "ordner": v.get("ordner"), "pdf": v.get("pdf")}
+
+
+def ausgeben(z):
+    if z["schritt"] == "fragen":
+        for k in ("anforderungen", "passt", "luecken", "fragen"):
+            print(f"\n{k.upper()}:\n" + "\n".join(f"- {x}" for x in z["analyse"][k]))
+    elif z["schritt"] == "pruefen":
+        e = z["entwuerfe"][-1]
+        d = e["entwurf"]
+        print(f"\n[{e['modell']}]\n" + "\n".join(d["empfaenger"]) + f"\n\nBetreff: {d['betreff']}\n\n{d['anrede']}\n\n"
+              + "\n\n".join(d["absaetze"]))
+    else:
+        print(z["schritt"], z["pdf"] or "")
 
 
 def selfcheck():
@@ -188,9 +253,9 @@ def selfcheck():
     from langgraph.checkpoint.memory import InMemorySaver
 
     vorlage = "\\setkomavar{subject}{Alt}\n\\begin{letter}{\nA\\\\\nB}\n\n\\opening{Hallo,}\n\nText\n\n\\closing{Gruß}\n"
-    neu = main_tex(vorlage, {"betreff": "Dev & Ops", "empfaenger": ["Firma 100%", "Weg 1"], "anrede": "Hallo,",
+    neu = main_tex(vorlage, {"betreff": "Dev & Ops", "empfaenger": ["Firma 100%", "[TODO: Straße]"], "anrede": "Hallo,",
                              "absaetze": ["Erst", "C# mit $"]})
-    assert "{Dev \\& Ops}" in neu and "Firma 100\\%\\\\\nWeg 1}" in neu and "C\\# mit \\$\n\n\\closing{Gruß}" in neu, neu
+    assert "{Dev \\& Ops}" in neu and "Firma 100\\%\\\\\n{[}TODO: Straße]}" in neu and "C\\# mit \\$\n\n\\closing{Gruß}" in neu, neu
     assert "Text" not in neu and "Alt" not in neu
 
     analyse = {"anforderungen": ["Python"], "passt": ["Python"], "luecken": [], "vermittlungsvorschlag": False,
@@ -219,19 +284,35 @@ def selfcheck():
             con.execute("INSERT INTO stellen VALUES ('s1', 'Föo GmbH', 'Python Dev (m/w/d)', 'Python', NULL)")
             spalte_anlegen(con)
             graph = graph_bauen(con, bew, "CV").compile(checkpointer=InMemorySaver())
-            cfg = {"configurable": {"thread_id": "s1"}}
-            graph.invoke({"stelle_id": "s1", "modell": "m1"}, cfg)
-            assert graph.get_state(cfg).interrupts[0].value["schritt"] == "fragen"
-            graph.invoke(Command(resume={"text": "weil Python", "modell": "m2"}), cfg)
-            graph.invoke(Command(resume={"aktion": "ueberarbeiten", "text": "kürzer"}), cfg)
-            graph.invoke(Command(resume={"aktion": "freigeben"}), cfg)
-            z = graph.get_state(cfg).values
+            assert zustand(graph, "s1")["schritt"] == "keiner"
+            ausfuehren(graph, "s1", "start", modell="m1")
+            assert zustand(graph, "s1")["schritt"] == "fragen"
+            ausfuehren(graph, "s1", "antworten", "weil Python", "m2")
+            assert zustand(graph, "s1")["schritt"] == "pruefen"
+            ausfuehren(graph, "s1", "ueberarbeiten", "kürzer")
+            ausfuehren(graph, "s1", "freigeben")
+            z = zustand(graph, "s1")
+            assert z["schritt"] == "fertig" and z["pdf"].endswith(".pdf")
             assert [e["modell"] for e in z["entwuerfe"]] == ["m2", "m2"] and z["entwuerfe"][-1]["entwurf"]["absaetze"] == ["Kürzer."]
             ordner = bew / "foo-gmbh-python-dev-m-w-d"
             assert (ordner / "bewerbungsmappe_max_muster.pdf").exists()
             assert "Kürzer." in (ordner / "anschreiben/main.tex").read_text()
             assert (bew / "template/anschreiben/main.tex").read_text() == vorlage  # template untouched
             assert con.execute("SELECT bewerbung_ordner FROM stellen").fetchone()[0] == ordner.name
+
+            # A failing model call leaves the run at that step, shown as "fehler" so the UI can offer a retry.
+            con.execute("INSERT INTO stellen VALUES ('s2', 'Bar AG', 'Ops', 'Linux', NULL, NULL)")
+            try:
+                ausfuehren(graph, "s2", "start", modell="m1")  # the scripted answers are used up -> raises
+            except Exception:
+                pass
+            assert zustand(graph, "s2")["schritt"] == "fehler"
+            for falsch in ("freigeben", "start"):
+                try:
+                    ausfuehren(graph, "s2", falsch)
+                    raise AssertionError(f"{falsch} accepted in step fehler")
+                except FalscherSchritt:
+                    pass
     finally:
         llm = llm_alt
 
@@ -249,30 +330,13 @@ def main():
         print("ok")
         return
     eigen.load_env()
-    home = pathlib.Path.home()
-    con = sqlite3.connect(os.environ.get("JOBSUCHE_DB", home / "Bewerbungen/jobsuche/jobsuche.db"), check_same_thread=False)
+    con = sqlite3.connect(os.environ.get("JOBSUCHE_DB", pathlib.Path.home() / "Bewerbungen/jobsuche/jobsuche.db"),
+                          check_same_thread=False)
     spalte_anlegen(con)
-    bewerbungen = pathlib.Path(os.environ.get("BEWERBUNGEN_DIR", home / "Bewerbungen"))
-    lebenslauf = eigen.lebenslauf_text(bewerbungen / "template/ll/Lebenslauf.pdf")
-    regeln = REGELN + "\n\n" + (HERE.parent / "anschreiben-regeln.md").read_text(encoding="utf-8")
-    modell = a.modell or os.environ.get("ANSCHREIBEN_MODEL") or os.environ["LLM_MODEL"]
-    with SqliteSaver.from_conn_string(os.environ.get("ANSCHREIBEN_DB", str(HERE.parent / "anschreiben.db"))) as saver:
-        graph = graph_bauen(con, bewerbungen, lebenslauf, regeln).compile(checkpointer=saver)
-        cfg = {"configurable": {"thread_id": a.stelle_id}}
-        if a.aktion == "start":
-            graph.invoke({"stelle_id": a.stelle_id, "modell": modell}, cfg)
-        elif a.aktion == "antworten":
-            graph.invoke(Command(resume={"text": a.text, "modell": a.modell}), cfg)
-        elif a.aktion == "ueberarbeiten":
-            graph.invoke(Command(resume={"aktion": "ueberarbeiten", "text": a.text, "modell": a.modell}), cfg)
-        elif a.aktion == "freigeben":
-            graph.invoke(Command(resume={"aktion": "freigeben"}), cfg)
-        elif a.aktion == "weiter":
-            if a.modell:
-                graph.update_state(cfg, {"modell": a.modell})
-            graph.invoke(None, cfg)  # re-runs the step that raised
-        ausgeben(graph, cfg)
-
+    graph = oeffnen(con)
+    if a.aktion != "zeigen":
+        ausfuehren(graph, a.stelle_id, a.aktion, a.text, a.modell)
+    ausgeben(zustand(graph, a.stelle_id))
 
 if __name__ == "__main__":
     main()

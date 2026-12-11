@@ -8,39 +8,42 @@ against the applicant's real decisions.
 - `gedaechtnis.py`: memory of past decisions (local embeddings, similarity search) as an agent tool.
 - `eval.py`: precision/recall of a rater against the decisions in `jobsuche.db`.
 - `server.py` + `static/index.html`: web UI (FastAPI, Vue) to decide on open postings *before*
-  seeing any assessment, so new decisions are unbiased eval cases.
+  seeing any assessment, so new decisions are unbiased eval cases; for "bewerben" it runs the cover-letter workflow.
+- `langchain-variante/anschreiben.py`: cover-letter workflow as a LangGraph graph that pauses for your answers and
+  your approval (state in `anschreiben.db`), then fills the LaTeX template and builds the application PDF.
 
 ## Setup
 
 ```sh
 cp .env.example .env                      # LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
 cp kriterien.example.md kriterien.md      # what you want and don't want
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp anschreiben-regeln.example.md anschreiben-regeln.md   # personal rules for cover letters
 ```
 
-Needs `pdftotext` (poppler) for the CV. Paths: `JOBSUCHE_DB`, `LEBENSLAUF_PDF` (see `agent.py`).
+Needs `uv`, `pdftotext` (poppler) for the CV, `lualatex` and `qpdf` for the application PDF.
+Paths: `JOBSUCHE_DB`, `LEBENSLAUF_PDF`, `BEWERBUNGEN_DIR` (folder with `template/`).
 
 ## Use
 
 ```sh
 python3 agent.py --offen                  # assess open postings (stored, hidden in the UI until you decide)
-.venv/bin/uvicorn server:app --host 127.0.0.1 --port 8000   # decide at http://127.0.0.1:8000
+uv run --project langchain-variante uvicorn server:app --host 127.0.0.1 --port 8000   # http://127.0.0.1:8000
 python3 eval.py agent-v5-anforderungen-deepseek-flash   # name = agent-<VERSION>-<EMBED_DARSTELLUNG>-<LLM_MODEL>, printed by agent.py
 ```
 
-Or the UI in Docker (mount the DB's folder, not the file, so SQLite's journal stays next to it):
+The UI runs on the host, not in Docker: the cover-letter step needs `~/Bewerbungen`, LaTeX and the CV.
+As a systemd user service (`~/.config/systemd/user/job-agent.service`, ExecStart = the uvicorn line above):
 
 ```sh
-docker build -t job-agent .
-docker run -d --restart unless-stopped --name job-agent -p 127.0.0.1:8000:8000 \
-  --user "$(id -u):$(id -g)" -v ~/Bewerbungen/jobsuche:/data job-agent   # stays up across reboots
-docker build -t job-agent . && docker rm -f job-agent && <run command above>   # after code changes
+systemctl --user enable --now job-agent      # starts at login
+systemctl --user restart job-agent           # after code changes
 ```
 
 Memory of past decisions (RAG): `gedaechtnis.py` embeds ads with `bge-m3` in a local Ollama
 (`ollama pull bge-m3`); `agent.py` embeds missing ones on start.
 
-Self-checks: `python3 agent.py --selfcheck`, `python3 eval.py --selfcheck`, `python3 gedaechtnis.py --selfcheck`.
+Self-checks: `python3 agent.py --selfcheck`, `python3 eval.py --selfcheck`, `python3 gedaechtnis.py --selfcheck`,
+`cd langchain-variante && uv run python anschreiben.py --selfcheck` (and `agent_lc.py --selfcheck`).
 
 ## LangChain variant
 
