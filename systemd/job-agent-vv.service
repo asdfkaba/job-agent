@@ -1,0 +1,7 @@
+[Unit]
+Description=Import placement offers (Vermittlungsvorschläge) from the job-search inbox
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/aimaster
+ExecStart=%h/.local/bin/uv run --project langchain-variante python vv.py

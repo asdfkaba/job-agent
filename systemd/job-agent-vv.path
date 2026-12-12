@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch the job-search inbox for placement offers (Vermittlungsvorschläge) as PDF
+
+[Path]
+# PathChanged (not DirectoryNotEmpty): other PDFs stay in the folder without re-triggering.
+PathChanged=%h/Bewerbungen/jobsuche/eingang
+Unit=job-agent-vv.service
+
+[Install]
+WantedBy=default.target

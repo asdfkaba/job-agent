@@ -1,0 +1,10 @@
+[Unit]
+Description=Job-Agent web UI (decide on postings, cover-letter workflow)
+
+[Service]
+WorkingDirectory=%h/aimaster
+ExecStart=%h/.local/bin/uv run --project langchain-variante uvicorn server:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
