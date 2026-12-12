@@ -1,8 +1,9 @@
 # Job-Agent
 
-Assesses job postings against a CV and the applicant's criteria with an own tool-use loop
-against any OpenAI-compatible `/chat/completions` endpoint (no SDK), and measures it with an eval
-against the applicant's real decisions.
+Assesses job postings against a CV and the applicant's criteria and measures it with an eval against the
+applicant's real decisions. Two implementations of the same agent: `agent.py` with an own tool-use loop over plain
+HTTP against any OpenAI-compatible `/chat/completions` endpoint (no SDK or framework), and
+`langchain-variante/agent_lc.py` with LangChain, for comparison. The cover-letter workflow uses LangGraph.
 
 - `agent.py`: tool-use loop (tools: CV, criteria, ad text; result via a submit tool as JSON).
 - `gedaechtnis.py`: memory of past decisions (local embeddings, similarity search) as an agent tool.
