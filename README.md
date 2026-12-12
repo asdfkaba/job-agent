@@ -15,7 +15,7 @@ against the applicant's real decisions.
 ## Setup
 
 ```sh
-cp .env.example .env                      # LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
+cp .env.example .env                      # LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, TASKZ_URL
 cp kriterien.example.md kriterien.md      # what you want and don't want
 cp anschreiben-regeln.example.md anschreiben-regeln.md   # personal rules for cover letters
 ```

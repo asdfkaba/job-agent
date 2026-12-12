@@ -1,4 +1,4 @@
-"""Taskz board "Bewerbungen" (taskz.example.org): one task per posting the user applies to.
+"""Taskz board "Bewerbungen" (server from env TASKZ_URL): one task per posting the user applies to.
 
 The UI creates the task on "bewerben", attaches the documents and ticks the checklist when the cover letter is
 built, and moves it to "Abgeschickt" when the user has sent the application. The /jobsuche skill later fills in
@@ -13,7 +13,6 @@ import pathlib
 
 import httpx
 
-BASE = "https://taskz.example.org/api"
 BOARD = 5
 INTERESSANT, ABGESCHICKT = 18, 19
 VERMITTLUNGSVORSCHLAG = 2  # label id, from GET /api/token
@@ -22,7 +21,7 @@ MARKER = "Angelegt vom Job-Agent; Bewerbungsweg, Frist und Anzeigen-PDF ergänzt
 
 def client():
     datei = pathlib.Path(os.environ.get("TASKZ_TOKEN_FILE", pathlib.Path.home() / "Bewerbungen/.taskz_token"))
-    return httpx.Client(base_url=BASE, timeout=30,
+    return httpx.Client(base_url=os.environ["TASKZ_URL"].rstrip("/") + "/api", timeout=30,
                         headers={"Authorization": f"Bearer {datei.read_text().strip()}"})
 
 
@@ -99,7 +98,7 @@ def selfcheck():
             return httpx.Response(200, json={"id": 7})
         return httpx.Response(200, json=task)
 
-    c = httpx.Client(base_url=BASE, transport=httpx.MockTransport(antwort))
+    c = httpx.Client(base_url="https://taskz.test/api", transport=httpx.MockTransport(antwort))
     assert [t["id"] for t in gleiche_firma(c, "Beispiel GmbH")] == [1, 7]
     assert anlegen(c, {"firma": "Beispiel GmbH", "titel": "DevSecOps", "ort": "Jena", "url": "https://x", "quelle": "ba"}) == 7
     neu = json.loads(aufrufe[-1][2])

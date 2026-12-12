@@ -17,6 +17,7 @@ import sqlite3
 import subprocess
 import sys
 
+import agent
 import taskz
 
 DB_FILE = pathlib.Path(os.environ.get("JOBSUCHE_DB", pathlib.Path.home() / "Bewerbungen/jobsuche/jobsuche.db"))
@@ -144,6 +145,7 @@ def main():
         selfcheck()
         print("ok")
         return
+    agent.load_env()  # TASKZ_URL; the systemd unit passes no environment
     with sqlite3.connect(DB_FILE) as con:
         for pdf in sorted(EINGANG.glob("*.pdf")):
             try:

@@ -7,6 +7,7 @@ Talks to any OpenAI-compatible /chat/completions endpoint (no SDK). Config via e
   LLM_MODEL
   JOBSUCHE_DB    default ~/Bewerbungen/jobsuche/jobsuche.db
   LEBENSLAUF_PDF default ~/Bewerbungen/template/ll/Lebenslauf.pdf
+  TASKZ_URL      Taskz server for the tool laufende_bewerbungen, e.g. https://taskz.example.org
 Criteria (what the applicant wants and does not want): kriterien.md next to this script.
 Memory of past decisions (RAG): gedaechtnis.py, needs a local Ollama with the embedding model (see there).
 Running applications at the same company: Taskz board (token file TASKZ_TOKEN_FILE, default ~/Bewerbungen/.taskz_token).
@@ -164,7 +165,7 @@ TASKZ_SPALTEN = {18: "Interessant", 19: "Abgeschickt", 20: "Interview"}  # 21 = 
 def laufende_taskz(firma):
     """Task titles on the Taskz board for this company, outside the "Absage" column."""
     token = pathlib.Path(os.environ.get("TASKZ_TOKEN_FILE", pathlib.Path.home() / "Bewerbungen/.taskz_token"))
-    req = urllib.request.Request("https://taskz.example.org/api/boards/5",
+    req = urllib.request.Request(os.environ["TASKZ_URL"].rstrip("/") + "/api/boards/5",
                                  headers={"Authorization": f"Bearer {token.read_text().strip()}"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         tasks = json.load(resp)["tasks"]
