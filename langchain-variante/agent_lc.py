@@ -24,7 +24,7 @@ from langchain_classic.embeddings import CacheBackedEmbeddings
 from langchain_classic.storage import LocalFileStore
 from langchain_core.documents import Document
 from langchain_core.vectorstores import InMemoryVectorStore
-from langchain_ollama import OllamaEmbeddings
+from langchain_openai import OpenAIEmbeddings
 from pydantic import BaseModel, Field
 
 HERE = pathlib.Path(__file__).parent
@@ -193,7 +193,9 @@ def main():
                           check_same_thread=False)
     model = anschreiben.llm(os.environ["LLM_MODEL"])
     embeddings = CacheBackedEmbeddings.from_bytes_store(
-        OllamaEmbeddings(model=gedaechtnis.modell(), base_url=os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")),
+        # check_embedding_ctx_length=False: send text, not tiktoken ids (other providers than OpenAI expect text)
+        OpenAIEmbeddings(model=gedaechtnis.modell(), base_url=gedaechtnis.base_url(), api_key=gedaechtnis.api_key(),
+                         check_embedding_ctx_length=False),
         LocalFileStore(HERE / ".embedding-cache"), namespace=f"{gedaechtnis.modell()}-{gedaechtnis.DARSTELLUNG}",
         key_encoder="sha256")
     print("Gedächtnis wird aufgebaut (beim ersten Mal einige Minuten) …", flush=True)

@@ -9,7 +9,7 @@ Talks to any OpenAI-compatible /chat/completions endpoint (no SDK). Config via e
   LEBENSLAUF_PDF default ~/Bewerbungen/template/ll/Lebenslauf.pdf
   TASKZ_URL      Taskz server for the tool laufende_bewerbungen, e.g. https://taskz.example.org
 Criteria (what the applicant wants and does not want): kriterien.md next to this script.
-Memory of past decisions (RAG): gedaechtnis.py, needs a local Ollama with the embedding model (see there).
+Memory of past decisions (RAG): gedaechtnis.py, embeddings via EMBED_* env (default: LLM endpoint, baai/bge-m3; see there).
 Running applications at the same company: Taskz board (token file TASKZ_TOKEN_FILE, default ~/Bewerbungen/.taskz_token).
 
 Usage:

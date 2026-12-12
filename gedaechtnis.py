@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Memory of past decisions for the job agent (RAG): embeds ad texts locally and finds the decided
+"""Memory of past decisions for the job agent (RAG): embeds ad texts and finds the decided
 postings most similar to a given one.
 
-Embeddings come from a local Ollama server (env OLLAMA_URL, default http://127.0.0.1:11434;
-EMBED_MODELL, default bge-m3) and are stored in table embeddings as float32 bytes.
+Embeddings come from an OpenAI-compatible /embeddings endpoint and are stored in table embeddings as float32 bytes:
+  EMBED_MODELL     default baai/bge-m3
+  EMBED_BASE_URL   default LLM_BASE_URL (e.g. OpenRouter); local Ollama: http://127.0.0.1:11434/v1 with EMBED_MODELL=bge-m3
+  EMBED_API_KEY    default LLM_API_KEY
+Vectors are stored per model name, so changing EMBED_MODELL re-embeds everything on the next run.
 EMBED_DARSTELLUNG picks the representation: anforderungen (default, built here) or normalisiert
 (LLM summaries, so far only from an experiment; this module cannot build them).
 
@@ -33,15 +36,22 @@ ENTSCHEIDUNG_TEXT = {"bewerben": "beworben", "vormerken": "okay, nur nicht prior
 
 
 def modell():
-    return os.environ.get("EMBED_MODELL", "bge-m3")
+    return os.environ.get("EMBED_MODELL", "baai/bge-m3")
+
+
+def base_url():
+    return (os.environ.get("EMBED_BASE_URL") or os.environ["LLM_BASE_URL"]).rstrip("/")
+
+
+def api_key():
+    return os.environ.get("EMBED_API_KEY") or os.environ.get("LLM_API_KEY", "")
 
 
 def embed(texte):
-    url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/") + "/api/embed"
-    req = urllib.request.Request(url, data=json.dumps({"model": modell(), "input": texte}).encode(),
-                                 headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(base_url() + "/embeddings", data=json.dumps({"model": modell(), "input": texte}).encode(),
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key()}"})
     with urllib.request.urlopen(req, timeout=600) as resp:
-        return json.load(resp)["embeddings"]
+        return [d["embedding"] for d in sorted(json.load(resp)["data"], key=lambda d: d["index"])]
 
 
 def text_fuer(titel, anzeige_text):
