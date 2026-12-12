@@ -49,11 +49,12 @@ def index():
     return FileResponse(HERE / "static/index.html")
 
 
-# Decided postings without a reason, to add one later (reasons feed the agent's memory).
+# Rejections without a reason, to add one later: for them the agent's memory only sees "abgelehnt".
+# (Reasons are optional for bewerben/vormerken, so those would never leave this list.)
 OHNE_GRUND_SQL = """
 SELECT id, firma, titel, ort, frist, url, anzeige_text, entscheidung FROM stellen
-WHERE entscheidung IS NOT NULL AND grund IS NULL AND duplikat_von IS NULL
-ORDER BY CASE entscheidung WHEN 'nichts' THEN 0 WHEN 'vormerken' THEN 1 ELSE 2 END, firma, titel  -- rejections first
+WHERE entscheidung = 'nichts' AND grund IS NULL AND duplikat_von IS NULL
+ORDER BY firma, titel
 """
 # Postings to apply to; those without a cover letter first.
 BEWERBEN_SQL = """
