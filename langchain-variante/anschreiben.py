@@ -94,6 +94,10 @@ MAIL_REGELN = """Du schreibst die kurze E-Mail, mit der ein Bewerber seine Bewer
 - Ist die Anzeige ein Vermittlungsvorschlag der Bundesagentur für Arbeit, die BA nicht erwähnen.
 - Mit einer Grußformel enden, ohne Namen; den Namen setzt das Programm darunter.
 - Keine Floskeln wie „Ich hoffe, diese Mail erreicht Sie gut“, keine übertriebenen Formulierungen.
+- Nichts wiederholen, was schon im Anschreiben steht (z. B. Verfügbarkeit oder Eintrittstermin), außer die Anzeige
+  verlangt es ausdrücklich in der Mail.
+- Keine typischen KI-Merkmale: keine Gedankenstriche (– oder —) als Satzzeichen, stattdessen Punkt, Komma oder
+  Doppelpunkt; kein „nicht nur …, sondern auch …“, keine Wörter wie „Leidenschaft“, „spannend“, „begeistert“.
 - Wünsche des Bewerbers haben Vorrang vor allen Regeln hier (z. B. Du statt Sie: dann auch Anrede und Gruß anpassen)."""
 
 
