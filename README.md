@@ -56,7 +56,8 @@ Settings in `.env`:
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | yes | chat endpoint and model |
 | `EMBED_MODELL`, `EMBED_BASE_URL`, `EMBED_API_KEY` | no | embeddings; default: the LLM endpoint with `baai/bge-m3`. Local Ollama: `EMBED_BASE_URL=http://127.0.0.1:11434/v1`, `EMBED_MODELL=bge-m3` |
 | `TASKZ_URL` | no | Taskz server; without it all Taskz steps are skipped |
-| `ANSCHREIBEN_MODEL` | no | default model for cover letters (otherwise `LLM_MODEL`) |
+| `ANSCHREIBEN_MODEL` | no | default model for cover letters (otherwise `LLM_MODEL`); it must handle tool calls reliably: cheap models sometimes answer in plain text, which the UI reports as a failed step to retry |
+| `ANSCHREIBEN_DB` | no | default `anschreiben.db` in the repo |
 | `JOBSUCHE_DB` | no | default `~/Bewerbungen/jobsuche/jobsuche.db` |
 | `BEWERBUNGEN_DIR` | no | default `~/Bewerbungen`, must contain `template/` (see below) |
 | `LEBENSLAUF_PDF` | no | default `~/Bewerbungen/template/ll/Lebenslauf.pdf` |
