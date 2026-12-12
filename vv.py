@@ -3,7 +3,7 @@
 The user prints a VV page from the BA portal as PDF into ~/Bewerbungen/jobsuche/eingang/; a systemd path unit
 (job-agent-vv.path) runs this script. VVs are always applied to, so each one is stored with entscheidung
 'bewerben' and quelle 'vermittlungsvorschlag' (kept out of evals and the agent's memory: not a free decision),
-gets a Taskz task with the PDF attached and the label Vermittlungsvorschlag and the PDF moves to ~/Bewerbungen/. Other PDFs in eingang/ (e.g. Indeed
+gets a Taskz task (if TASKZ_URL is set) with the PDF attached and the label Vermittlungsvorschlag and the PDF moves to ~/Bewerbungen/. Other PDFs in eingang/ (e.g. Indeed
 postings for the /jobsuche skill) are left alone.
 
 Run:        uv run --project langchain-variante python vv.py
@@ -82,17 +82,18 @@ def verarbeiten(pdf, con):
         return
     task_id = speichern(con, s)
     print(f"{pdf.name}: {s['id']} ({s['firma']} – {s['titel']}) als 'bewerben' gespeichert")
-    try:
-        with taskz.client() as c:
-            if not task_id:
-                task_id = taskz.anlegen(c, {**s, "quelle": "Vermittlungsvorschlag der BA"})
-                con.execute("UPDATE stellen SET taskz_id = ? WHERE id = ?", (task_id, s["id"]))
-                con.commit()
-            taskz.ausschreibung(c, task_id, pdf)
-            taskz.label(c, task_id, taskz.VERMITTLUNGSVORSCHLAG)
-        print(f"{pdf.name}: Taskz-Task #{task_id} mit PDF und Label")
-    except Exception as e:  # without taskz_id the /jobsuche skill creates the task later, as for UI decisions
-        print(f"{pdf.name}: Taskz fehlgeschlagen ({type(e).__name__})", file=sys.stderr)
+    if taskz.aktiv():
+        try:
+            with taskz.client() as c:
+                if not task_id:
+                    task_id = taskz.anlegen(c, {**s, "quelle": "Vermittlungsvorschlag der BA"})
+                    con.execute("UPDATE stellen SET taskz_id = ? WHERE id = ?", (task_id, s["id"]))
+                    con.commit()
+                taskz.ausschreibung(c, task_id, pdf)
+                taskz.label(c, task_id, taskz.VERMITTLUNGSVORSCHLAG)
+            print(f"{pdf.name}: Taskz-Task #{task_id} mit PDF und Label")
+        except Exception as e:  # without taskz_id the /jobsuche skill creates the task later, as for UI decisions
+            print(f"{pdf.name}: Taskz fehlgeschlagen ({type(e).__name__})", file=sys.stderr)
     with (DB_FILE.parent / "gesehen.txt").open("a+") as f:
         f.seek(0)
         if s["id"] not in f.read().split():

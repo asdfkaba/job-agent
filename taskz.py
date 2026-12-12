@@ -19,6 +19,11 @@ VERMITTLUNGSVORSCHLAG = 2  # label id, from GET /api/token
 MARKER = "Angelegt vom Job-Agent; Bewerbungsweg, Frist und Anzeigen-PDF ergänzt der /jobsuche-Skill."
 
 
+def aktiv():
+    """Taskz is optional: without TASKZ_URL every Taskz step is skipped silently."""
+    return bool(os.environ.get("TASKZ_URL"))
+
+
 def client():
     datei = pathlib.Path(os.environ.get("TASKZ_TOKEN_FILE", pathlib.Path.home() / "Bewerbungen/.taskz_token"))
     return httpx.Client(base_url=os.environ["TASKZ_URL"].rstrip("/") + "/api", timeout=30,

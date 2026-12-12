@@ -111,6 +111,8 @@ def entscheiden(stelle_id: str, e: Entscheidung):
 
 def taskz_nach_entscheidung(con, stelle_id, entscheidung):
     """Create the Taskz task on "bewerben"; the decision is saved either way, so failures only become hints."""
+    if not taskz.aktiv():
+        return []
     stelle = dict(con.execute("SELECT * FROM stellen WHERE id = ?", (stelle_id,)).fetchone())
     if entscheidung != "bewerben":
         return [f"Taskz-Task #{stelle['taskz_id']} steht noch auf dem Board; bitte dort archivieren."] if stelle["taskz_id"] else []
@@ -140,6 +142,8 @@ def abschicken(stelle_id: str):
         if cur.rowcount == 0:
             raise HTTPException(404, "Unbekannte Stelle")
         datum, task_id = con.execute("SELECT abgeschickt_am, taskz_id FROM stellen WHERE id = ?", (stelle_id,)).fetchone()
+    if not taskz.aktiv():
+        return {"abgeschickt_am": datum, "hinweise": []}
     if not task_id:
         return {"abgeschickt_am": datum, "hinweise": ["Kein Taskz-Task verknüpft; bitte dort von Hand verschieben."]}
     try:
@@ -272,6 +276,8 @@ def mailtext(stelle_id: str, w: MailWunsch):
 
 def taskz_unterlagen(stelle_id, dateien):
     """Attach combined PDF and certificate to the Taskz task and tick its checklist (as done by hand before)."""
+    if not taskz.aktiv():
+        return []
     with db() as con:
         task_id = con.execute("SELECT taskz_id FROM stellen WHERE id = ?", (stelle_id,)).fetchone()[0]
     if not task_id:

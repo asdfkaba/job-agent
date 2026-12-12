@@ -7,6 +7,7 @@ against the applicant's real decisions.
 - `agent.py`: tool-use loop (tools: CV, criteria, ad text; result via a submit tool as JSON).
 - `gedaechtnis.py`: memory of past decisions (local embeddings, similarity search) as an agent tool.
 - `eval.py`: precision/recall of a rater against the decisions in `jobsuche.db`.
+- `taskz.py`: optional link to a [Taskz](https://github.com/asdfkaba/Taskz) board (one task per application).
 - `server.py` + `static/index.html`: web UI (FastAPI, Vue) to decide on open postings *before*
   seeing any assessment, so new decisions are unbiased eval cases; for "bewerben" it runs the cover-letter workflow.
 - `langchain-variante/anschreiben.py`: cover-letter workflow as a LangGraph graph that pauses for your answers and
@@ -51,7 +52,11 @@ Self-checks: `uv run --project langchain-variante python vv.py --selfcheck`, `py
 `cd langchain-variante && uv run python anschreiben.py --selfcheck` (and `agent_lc.py --selfcheck`).
 `uv run --project langchain-variante python taskz.py`.
 
-Taskz: on "Bewerben" the UI creates a task in "Interessant" (taskz.py, token from `~/Bewerbungen/.taskz_token`),
+Taskz (optional): [Taskz](https://github.com/asdfkaba/Taskz) is a small self-hosted kanban board; here it tracks
+each application from "Interessant" to "Abgeschickt"/"Interview"/"Absage". Without `TASKZ_URL` in `.env` every Taskz
+step is skipped and the rest works as before. The board, column and label ids in `taskz.py` (and the column names in
+`agent.py`/`server.py`) are those of my instance; `GET <TASKZ_URL>/api/token` lists the ids of yours.
+With Taskz: on "Bewerben" the UI creates a task in "Interessant" (taskz.py, token from `~/Bewerbungen/.taskz_token`),
 attaches combined PDF and certificate and ticks the checklist when the letter is built, and moves the task to
 "Abgeschickt" on the button of the same name (column `abgeschickt_am`). The token cannot archive: a withdrawn
 decision leaves the task on the board with a hint.

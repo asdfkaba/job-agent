@@ -163,7 +163,9 @@ TASKZ_SPALTEN = {18: "Interessant", 19: "Abgeschickt", 20: "Interview"}  # 21 = 
 
 
 def laufende_taskz(firma):
-    """Task titles on the Taskz board for this company, outside the "Absage" column."""
+    """Task titles on the Taskz board for this company, outside the "Absage" column (none without TASKZ_URL)."""
+    if not os.environ.get("TASKZ_URL"):
+        return []
     token = pathlib.Path(os.environ.get("TASKZ_TOKEN_FILE", pathlib.Path.home() / "Bewerbungen/.taskz_token"))
     req = urllib.request.Request(os.environ["TASKZ_URL"].rstrip("/") + "/api/boards/5",
                                  headers={"Authorization": f"Bearer {token.read_text().strip()}"})
