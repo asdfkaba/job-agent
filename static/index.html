@@ -27,6 +27,13 @@
   .menue button[aria-current="true"] .anzahl { color: #fff; }
   .menue .marker { font-size: .72rem; font-weight: 600; padding: .1rem .45rem; border-radius: 999px; background: #f59e0b; color: #1f1400; }
   .liste { padding: .6rem .6rem 1rem; }
+  /* sidebar is dark: white heading on a lighter band, so a new run stands out from the postings */
+  .liste .lauf { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .9rem;
+    font-weight: 700; text-transform: none; letter-spacing: 0; color: #fff; background: #2c3150;
+    border-radius: 8px; margin: 1rem 0 .35rem; padding: .45rem .7rem; }
+  .liste .lauf button { font-size: .75rem; font-weight: 600; padding: .2rem .6rem; margin: 0; width: auto;
+    background: #f59e0b; color: #1f1400; border-radius: 999px; }
+  .liste .lauf button:hover { background: #fbbf24; }
   .liste p { color: #9ea3c0; padding: 0 .6rem; }
   nav button { display: block; width: 100%; text-align: left; padding: .7rem .8rem; margin: .15rem 0; border: 0; border-radius: 10px;
                background: none; color: inherit; font: inherit; cursor: pointer; transition: background .15s; }
@@ -113,13 +120,20 @@
       </ul>
       <div class="liste">
       <p v-if="!offen.length">Keine Stellen in dieser Ansicht.</p>
-      <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
+      <template v-for="(s, i) in offen" :key="s.id">
+      <h3 v-if="s.gesehen_am && (i === 0 || offen[i - 1].gesehen_am !== s.gesehen_am)" class="lauf">
+        <span>Lauf vom {{ datum(s.gesehen_am) }} · {{ offen.filter(x => x.gesehen_am === s.gesehen_am).length }}</span>
+        <button v-if="ansicht === 'aussortiert'" @click.stop="laufAbschliessen(s.gesehen_am)"
+          title="Alle verbleibenden Stellen dieses Laufs als abgelehnt bestätigen (Grund: der des Vorfilters)">Lauf abschließen</button></h3>
+      <button @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
         {{ s.titel }}<small>{{ [s.firma, s.ort].filter(Boolean).join(" · ") }}</small>
+        <span v-if="ansicht === 'aussortiert' && s.nur_titel" class="chip offen" title="Der Vorfilter hat die Anzeige nicht gelesen, nur den Titel">nur Titel</span>
         <span v-if="s.entscheidung && ansicht !== 'bewerben'" class="chip" :class="s.entscheidung">{{ s.entscheidung }}</span>
         <span v-if="s.quelle === 'vermittlungsvorschlag'" class="chip arbeit" title="Vermittlungsvorschlag der BA: Bewerbung ist Pflicht">VV</span>
         <span v-if="ansicht === 'bewerben' && s.abgeschickt_am" class="chip fertig">abgeschickt {{ datum(s.abgeschickt_am) }}</span>
         <span v-else-if="ansicht === 'bewerben'" class="chip" :class="{ 'fertig': 'fertig', 'in Arbeit': 'arbeit', 'von Hand angelegt': 'fertig' }[s.anschreiben] || 'offen'">{{ s.anschreiben }}</span>
       </button>
+      </template>
       </div>
     </nav>
     <section><div class="inhalt">
@@ -307,6 +321,15 @@ Vue.createApp({
   methods: {
     ansichtWaehlen(wert) {
       this.ansicht = wert; this.aktiv = null; this.ergebnis = null; this.laden();
+    },
+    async laufAbschliessen(tag) {
+      const n = this.offen.filter(x => x.gesehen_am === tag).length;
+      if (!confirm(`Alle ${n} Stellen vom ${this.datum(tag)} als abgelehnt bestätigen? Vorher zurückgeholte Stellen sind nicht betroffen.`)) return;
+      const r = await fetch("/api/aussortiert/abschliessen", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                               body: JSON.stringify({ gesehen_am: tag }) });
+      if (!r.ok) { this.fehler = `Abschließen fehlgeschlagen (${r.status})`; return; }
+      if (this.aktiv?.gesehen_am === tag) this.aktiv = null;
+      await this.laden();
     },
     async laden() {
       fetch("/api/zaehler").then(r => r.json()).then(z => { this.zaehler = z; });

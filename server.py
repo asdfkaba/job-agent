@@ -93,6 +93,25 @@ def zaehler():
     return z
 
 
+class Lauf(BaseModel):
+    gesehen_am: str
+
+
+@app.post("/api/aussortiert/abschliessen")
+def lauf_abschliessen(l: Lauf):
+    """Confirm every posting the pre-filter dropped in one run as rejected; the pre-filter's reason becomes the
+    reason, marked "Vorfilter:" so it is not mistaken for the user's own (and the batch can be found again)."""
+    with db() as con:
+        ids = [r[0] for r in con.execute(f"SELECT id, gesehen_am FROM ({AUSSORTIERT_SQL})") if r[1] == l.gesehen_am]
+        for sid in ids:
+            grund = con.execute("SELECT begruendung FROM bewertungen WHERE stelle_id = ? AND bewerter = 'claude-jobsuche'"
+                                " ORDER BY gelesen DESC, datum DESC, rowid DESC LIMIT 1", (sid,)).fetchone()
+            con.execute("UPDATE stellen SET entscheidung = 'nichts', grund = ? WHERE id = ? OR duplikat_von = ?",
+                        (f"Vorfilter: {(grund and grund[0]) or 'aussortiert'}", sid, sid))
+        con.commit()
+    return {"abgeschlossen": len(ids)}
+
+
 @app.post("/api/stellen/{stelle_id:path}/entscheidung")
 def entscheiden(stelle_id: str, e: Entscheidung):
     grund = (e.grund or "").strip() or None
