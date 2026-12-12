@@ -93,7 +93,8 @@ def aehnliche(con, stelle_id, k=3):
     for firma, titel, entscheidung, grund, blob in con.execute(
             "SELECT s.firma, s.titel, s.entscheidung, s.grund, e.vektor FROM stellen s"
             " JOIN embeddings e ON e.stelle_id = s.id AND e.modell = ? AND e.darstellung = ?"
-            " WHERE s.entscheidung IS NOT NULL AND s.duplikat_von IS NULL AND s.id != ?",
+            " WHERE s.entscheidung IS NOT NULL AND s.duplikat_von IS NULL AND s.id != ?"
+            " AND s.quelle IS NOT 'vermittlungsvorschlag'",  # VVs are no free decision
             (modell(), DARSTELLUNG, wurzel)):
         score = sum(a * b for a, b in zip(qv, _vektor(blob)))
         treffer.append((score, firma, titel, entscheidung, grund))
@@ -121,14 +122,17 @@ def selfcheck():
           ('j',   'B', 'Java Dev',      'java2',    'vormerken', NULL, NULL),    -- closest real neighbour
           ('f',   'C', 'Angular',       'frontend', 'nichts', 'nur Frontend', NULL),
           ('o',   'D', 'Java offen',    'java3',    NULL, NULL, NULL),           -- undecided: not returned
-          ('x',   'E', 'ohne Text',     NULL,       'nichts', 'x', NULL);        -- no text: no vector
+          ('x',   'E', 'ohne Text',     NULL,       'nichts', 'x', NULL),        -- no text: no vector
+          ('v',   'V', 'Java VV',       'java4',    'bewerben', NULL, NULL);     -- VV: closest, but no free decision
+        ALTER TABLE stellen ADD COLUMN quelle TEXT;
+        UPDATE stellen SET quelle = 'vermittlungsvorschlag' WHERE id = 'v';
     """)
-    vecs = {"java": [1, 0], "java2": [0.9, 0.1], "java3": [1, 0], "frontend": [0, 1]}
+    vecs = {"java": [1, 0], "java2": [0.9, 0.1], "java3": [1, 0], "java4": [1, 0], "frontend": [0, 1]}
     fake = lambda texte: [vecs[t.split("\n\n", 1)[1]] for t in texte]
     t = text_fuer("T", "Wir sind toll. Deine Aufgaben: Java. Dein Profil: Spring. Wir bieten: Obst.")
     assert t == "T\n\nDeine Aufgaben: Java. Dein Profil: Spring. ", t
     assert text_fuer("T", "nur Fließtext") == "T\n\nnur Fließtext"
-    assert indexieren(con, embed=fake, batch=2) == 5
+    assert indexieren(con, embed=fake, batch=2) == 6
     assert indexieren(con, embed=fake) == 0  # idempotent
     t = aehnliche(con, "q")
     assert [x[1] for x in t] == ["B", "C"], t

@@ -16,6 +16,7 @@ import httpx
 BASE = "https://taskz.example.org/api"
 BOARD = 5
 INTERESSANT, ABGESCHICKT = 18, 19
+VERMITTLUNGSVORSCHLAG = 2  # label id, from GET /api/token
 MARKER = "Angelegt vom Job-Agent; Bewerbungsweg, Frist und Anzeigen-PDF ergänzt der /jobsuche-Skill."
 
 
@@ -53,6 +54,24 @@ def unterlagen_fertig(c, task_id, dateien):
             c.patch(f"/tasks/{task_id}/checklist/{punkt['id']}", json={"checked": True}).raise_for_status()
 
 
+def ausschreibung(c, task_id, pdf):
+    """Attach the posting PDF and tick "Ausschreibung als PDF sichern"."""
+    pdf = pathlib.Path(pdf)
+    with pdf.open("rb") as f:
+        c.post(f"/tasks/{task_id}/attachments", files={"file": (pdf.name, f, "application/pdf")}).raise_for_status()
+    for punkt in c.get(f"/tasks/{task_id}").raise_for_status().json()["checklist"]:
+        if punkt["text"] == "Ausschreibung als PDF sichern" and not punkt["checked"]:
+            c.patch(f"/tasks/{task_id}/checklist/{punkt['id']}", json={"checked": True}).raise_for_status()
+
+
+def label(c, task_id, label_id):
+    """Add a label; PUT needs title and description, which it keeps as they are."""
+    t = c.get(f"/tasks/{task_id}").raise_for_status().json()
+    if label_id not in t["labelIds"]:
+        c.put(f"/tasks/{task_id}", json={"title": t["title"], "description": t["description"],
+                                         "labelIds": t["labelIds"] + [label_id]}).raise_for_status()
+
+
 def abgeschickt(c, task_id):
     """Move the task to the end of column "Abgeschickt"."""
     tasks = c.get(f"/boards/{BOARD}").raise_for_status().json()["tasks"]
@@ -68,7 +87,7 @@ def selfcheck():
     board = {"tasks": [{"id": 1, "title": "Beispiel – Alt", "columnId": 21},
                        {"id": 2, "title": "Andere – X", "columnId": ABGESCHICKT},
                        {"id": 7, "title": "Beispiel – Neu", "columnId": INTERESSANT}]}
-    task = {"checklist": [{"id": 10, "text": "Ausschreibung als PDF sichern", "checked": True},
+    task = {"title": "T", "description": "D", "labelIds": [], "checklist": [{"id": 10, "text": "Ausschreibung als PDF sichern", "checked": True},
                           {"id": 11, "text": "Anschreiben", "checked": False},
                           {"id": 12, "text": "Lebenslauf", "checked": False}]}
 
@@ -90,6 +109,19 @@ def selfcheck():
         unterlagen_fertig(c, 7, [pdf.name])
     assert [(m, p) for m, p, _ in aufrufe] == [("POST", "/api/tasks/7/attachments"), ("GET", "/api/tasks/7"),
                                                 ("PATCH", "/api/tasks/7/checklist/11"), ("PATCH", "/api/tasks/7/checklist/12")]
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as pdf:
+        aufrufe.clear()
+        task["checklist"][0]["checked"] = False
+        ausschreibung(c, 7, pdf.name)
+    assert [(m, p) for m, p, _ in aufrufe] == [("POST", "/api/tasks/7/attachments"), ("GET", "/api/tasks/7"),
+                                                ("PATCH", "/api/tasks/7/checklist/10")]
+    aufrufe.clear()
+    label(c, 7, VERMITTLUNGSVORSCHLAG)
+    assert json.loads(aufrufe[-1][2]) == {"title": "T", "description": "D", "labelIds": [VERMITTLUNGSVORSCHLAG]}
+    aufrufe.clear()
+    task["labelIds"] = [VERMITTLUNGSVORSCHLAG]
+    label(c, 7, VERMITTLUNGSVORSCHLAG)
+    assert [m for m, _, _ in aufrufe] == ["GET"]  # already set: no PUT
     aufrufe.clear()
     abgeschickt(c, 7)
     assert json.loads(aufrufe[-1][2]) == {"columnId": ABGESCHICKT, "position": 1}  # behind the one task already there

@@ -59,7 +59,8 @@ def gedaechtnis_bauen(con, embeddings):
                      metadata={"firma": firma, "titel": titel, "entscheidung": e, "grund": grund})
             for sid, firma, titel, text, e, grund in con.execute(
                 "SELECT id, firma, titel, anzeige_text, entscheidung, grund FROM stellen"
-                " WHERE entscheidung IS NOT NULL AND anzeige_text IS NOT NULL AND duplikat_von IS NULL")]
+                " WHERE entscheidung IS NOT NULL AND anzeige_text IS NOT NULL AND duplikat_von IS NULL"
+                " AND quelle IS NOT 'vermittlungsvorschlag'")]
     if docs:
         store.add_documents(docs)
     return store
@@ -139,6 +140,7 @@ def selfcheck():
                               entscheidung TEXT, grund TEXT, duplikat_von TEXT);
         INSERT INTO stellen VALUES ('s1', 'F', 'Python-Dev', 'Nürnberg', 'Wir suchen Python.', 'bewerben', NULL, NULL),
                                    ('s2', 'G', 'Java-Dev', 'Erlangen', 'Wir suchen Java.', 'nichts', 'zu weit', NULL);
+        ALTER TABLE stellen ADD COLUMN quelle TEXT;
     """)
     class Fake(Embeddings):  # deterministic 2-d vectors; langchain's fake embeddings need numpy
         def embed_documents(self, texts):
@@ -206,7 +208,7 @@ def main():
         ids = [r[0] for r in con.execute(eigen.OFFEN_SQL) if r[6] and r[0] not in done]  # without text: nothing to judge
     else:
         ids = a.ids or [r[0] for r in con.execute("SELECT id FROM stellen WHERE entscheidung IS NOT NULL"
-                                                  " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL")]
+                                                  " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL AND quelle IS NOT 'vermittlungsvorschlag'")]
     print(f"Bewerter: {bewerter}, {len(ids[:a.limit])} Stellen")
     tokens = {}
     for sid in ids[:a.limit]:

@@ -116,6 +116,7 @@
       <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
         {{ s.titel }}<small>{{ [s.firma, s.ort].filter(Boolean).join(" · ") }}</small>
         <span v-if="s.entscheidung && ansicht !== 'bewerben'" class="chip" :class="s.entscheidung">{{ s.entscheidung }}</span>
+        <span v-if="s.quelle === 'vermittlungsvorschlag'" class="chip arbeit" title="Vermittlungsvorschlag der BA: Bewerbung ist Pflicht">VV</span>
         <span v-if="ansicht === 'bewerben' && s.abgeschickt_am" class="chip fertig">abgeschickt {{ datum(s.abgeschickt_am) }}</span>
         <span v-else-if="ansicht === 'bewerben'" class="chip" :class="{ 'fertig': 'fertig', 'in Arbeit': 'arbeit', 'von Hand angelegt': 'fertig' }[s.anschreiben] || 'offen'">{{ s.anschreiben }}</span>
       </button>

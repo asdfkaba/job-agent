@@ -30,6 +30,7 @@ SELECT s.id, s.firma, s.titel, s.entscheidung,
          ORDER BY b.gelesen DESC, b.datum DESC, b.rowid DESC LIMIT 1)
 FROM stellen s
 WHERE s.entscheidung IS NOT NULL AND s.anzeige_text IS NOT NULL AND s.duplikat_von IS NULL
+  AND s.quelle IS NOT 'vermittlungsvorschlag'  -- VVs are always applied to, no free decision
 """
 
 
@@ -86,7 +87,10 @@ def selfcheck():
                                    ('c','F','T','bewerben','t',NULL), ('d','F','T',NULL,'t',NULL), ('e','F','T','nichts','t',NULL),
                                    ('f','F','T','bewerben',NULL,NULL),  -- f: no text -> excluded
                                    ('g','F','T','bewerben','t','a'),    -- g: duplicate of a -> excluded
-                                   ('h','F','T','vormerken','t',NULL);  -- h: vormerken counts as yes
+                                   ('h','F','T','vormerken','t',NULL),  -- h: vormerken counts as yes
+                                   ('v','F','T','bewerben','t',NULL);   -- v: VV -> excluded
+        ALTER TABLE stellen ADD COLUMN quelle TEXT;
+        UPDATE stellen SET quelle = 'vermittlungsvorschlag' WHERE id = 'v';
         -- a: title-only 'weg' later overruled by read 'passt' -> TP
         INSERT INTO bewertungen VALUES ('a','2026-12-10','x','weg',0), ('a','2026-12-10','x','passt',1);
         INSERT INTO bewertungen VALUES ('b','2026-12-10','x','quereinstieg',1);  -- FP

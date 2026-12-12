@@ -39,10 +39,15 @@ systemctl --user enable --now job-agent      # starts at login
 systemctl --user restart job-agent           # after code changes
 ```
 
+Placement offers (Vermittlungsvorschläge) of the BA: print the VV page as PDF into `~/Bewerbungen/jobsuche/eingang/`;
+the path unit `~/.config/systemd/user/job-agent-vv.path` runs `vv.py`, which stores it as "bewerben" (quelle
+`vermittlungsvorschlag`, excluded from evals and memory), creates the Taskz task with the PDF and the label and moves the PDF to
+`~/Bewerbungen/`. Log: `journalctl --user -u job-agent-vv`.
+
 Memory of past decisions (RAG): `gedaechtnis.py` embeds ads with `bge-m3` in a local Ollama
 (`ollama pull bge-m3`); `agent.py` embeds missing ones on start.
 
-Self-checks: `python3 agent.py --selfcheck`, `python3 eval.py --selfcheck`, `python3 gedaechtnis.py --selfcheck`,
+Self-checks: `uv run --project langchain-variante python vv.py --selfcheck`, `python3 agent.py --selfcheck`, `python3 eval.py --selfcheck`, `python3 gedaechtnis.py --selfcheck`,
 `cd langchain-variante && uv run python anschreiben.py --selfcheck` (and `agent_lc.py --selfcheck`).
 `uv run --project langchain-variante python taskz.py`.
 

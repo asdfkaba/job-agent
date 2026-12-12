@@ -292,7 +292,7 @@ def main():
         ids = [r[0] for r in con.execute(OFFEN_SQL) if r[6] and r[0] not in done]
     else:
         ids = a.ids or [r[0] for r in con.execute("SELECT id FROM stellen WHERE entscheidung IS NOT NULL"
-            " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL")]
+            " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL AND quelle IS NOT 'vermittlungsvorschlag'")]
     print(f"Bewerter: {bewerter}, {len(ids[:a.limit])} Stellen")
     for sid in ids[:a.limit]:
         r = assess(sid, ctx)

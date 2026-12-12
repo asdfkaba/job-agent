@@ -58,7 +58,7 @@ ORDER BY firma, titel
 """
 # Postings to apply to; those without a cover letter first.
 BEWERBEN_SQL = """
-SELECT id, firma, titel, ort, frist, url, anzeige_text, entscheidung, bewerbung_ordner, taskz_id, abgeschickt_am
+SELECT id, firma, titel, ort, frist, url, anzeige_text, entscheidung, bewerbung_ordner, taskz_id, abgeschickt_am, quelle
 FROM stellen WHERE entscheidung = 'bewerben' AND duplikat_von IS NULL
 ORDER BY abgeschickt_am IS NOT NULL, bewerbung_ordner IS NOT NULL, firma, titel
 """
