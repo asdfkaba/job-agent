@@ -69,7 +69,8 @@ class Analyse(BaseModel):
     passt: list[str] = Field(description="was aus dem Lebenslauf dazu passt")
     luecken: list[str] = Field(description="Anforderungen ohne Beleg im Lebenslauf")
     vermittlungsvorschlag: bool = Field(description="Anzeige ist ein Vermittlungsvorschlag der BA")
-    fragen: list[str] = Field(description="2-4 Fragen an den Bewerber, z. B. Motivation, konkrete Beispiele, Umgang mit Lücken, Du oder Sie")
+    fragen: list[str] = Field(description="1-4 Fragen an den Bewerber, z. B. Motivation, konkrete Beispiele, Umgang mit Lücken, "
+                                          "Du oder Sie; nur, was Lebenslauf und frühere Antworten nicht klären")
 
 
 class Entwurf(BaseModel):
@@ -156,7 +157,32 @@ def name_aus(mappe):
     return [w.capitalize() for w in pathlib.Path(mappe).stem.removeprefix("bewerbungsmappe_").split("_")]
 
 
-def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
+def fruehere_antworten(saver, con, ausser):
+    """(firma, fragen, antwort) of every other application whose questions were answered, newest first."""
+    # shortcut: reads all checkpoints of all threads; fine for dozens of applications, index the answers if it gets slow.
+    gesehen, paare = {ausser}, []
+    for cp in saver.list(None):  # newest checkpoint first, so the first one per thread is its current state
+        sid = cp.config["configurable"]["thread_id"]
+        if sid in gesehen:
+            continue
+        gesehen.add(sid)
+        v = cp.checkpoint["channel_values"]
+        if v.get("analyse") and (v.get("antworten") or "").strip():
+            firma = (con.execute("SELECT firma FROM stellen WHERE id = ?", (sid,)).fetchone() or ["?"])[0]
+            paare.append((firma, v["analyse"]["fragen"], v["antworten"].strip()))
+    return paare
+
+
+def fruehere_text(paare):
+    if not paare:
+        return ""
+    return ("Frühere Fragen und Antworten des Bewerbers aus anderen Bewerbungen. Allgemeine Fakten über ihn daraus "
+            "nutzen, statt erneut zu fragen; Firmenspezifisches (z. B. Motivation für genau diese Firma) nicht übertragen.\n\n"
+            + "\n\n".join(f"Bewerbung bei {firma}:\nFragen:\n" + "\n".join(f"- {f}" for f in fragen) + f"\nAntwort: {antwort}"
+                          for firma, fragen, antwort in paare) + "\n\n")
+
+
+def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN, frueher=lambda stelle_id: ""):
     def stelle(sid):
         return con.execute("SELECT firma, titel, anzeige_text FROM stellen WHERE id = ?", (sid,)).fetchone()
 
@@ -174,8 +200,9 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
         firma, titel, text = stelle(z["stelle_id"])
         a, usd = strukturiert(z["modell"], Analyse, [
             ("system", regeln),
-            ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
-                     "Analysiere die Passung und stelle die Fragen, die du für ein gutes Anschreiben brauchst.")])
+            ("user", f"Lebenslauf:\n{lebenslauf}\n\n{frueher(z['stelle_id'])}Anzeige: {firma} – {titel}\n{text}\n\n"
+                     "Analysiere die Passung und stelle die Fragen, die du für ein gutes Anschreiben noch brauchst. "
+                     "Was Lebenslauf oder frühere Antworten schon beantworten, nicht erneut fragen.")])
         return {"analyse": a.model_dump(),
                 "kosten": z.get("kosten", []) + [{"schritt": "analyse", "modell": z["modell"], "usd": usd}]}
 
@@ -190,7 +217,7 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
                    if bisher and not z.get("neu") else "Schreibe den Entwurf.")
         e, usd = strukturiert(z["modell"], Entwurf, [
             ("system", regeln),
-            ("user", f"Lebenslauf:\n{lebenslauf}\n\nAnzeige: {firma} – {titel}\n{text}\n\n"
+            ("user", f"Lebenslauf:\n{lebenslauf}\n\n{frueher(z['stelle_id'])}Anzeige: {firma} – {titel}\n{text}\n\n"
                      f"Analyse: {z['analyse']}\n\nAntworten des Bewerbers: {z['antworten']}\n\n{auftrag}")])
         return {"entwuerfe": bisher + [{"modell": z["modell"], "usd": usd, "entwurf": e.model_dump()}],
                 "kosten": z.get("kosten", []) + [{"schritt": "entwurf", "modell": z["modell"], "usd": usd}]}
@@ -270,7 +297,8 @@ def oeffnen(con):
     regeln = REGELN + "\n\n" + (HERE.parent / "anschreiben-regeln.md").read_text(encoding="utf-8")
     saver = SqliteSaver(sqlite3.connect(os.environ.get("ANSCHREIBEN_DB", str(HERE.parent / "anschreiben.db")),
                                         check_same_thread=False))
-    return graph_bauen(con, bewerbungen, lebenslauf, regeln).compile(checkpointer=saver)
+    frueher = lambda stelle_id: fruehere_text(fruehere_antworten(saver, con, stelle_id))  # noqa: E731
+    return graph_bauen(con, bewerbungen, lebenslauf, regeln, frueher).compile(checkpointer=saver)
 
 
 def standard_modell():
@@ -412,7 +440,8 @@ def selfcheck():
             con.execute("CREATE TABLE stellen (id TEXT, firma TEXT, titel TEXT, anzeige_text TEXT, duplikat_von TEXT)")
             con.execute("INSERT INTO stellen VALUES ('s1', 'Föo GmbH', 'Python Dev (m/w/d)', 'Python', NULL)")
             spalte_anlegen(con)
-            graph = graph_bauen(con, bew, "CV").compile(checkpointer=InMemorySaver())
+            saver = InMemorySaver()
+            graph = graph_bauen(con, bew, "CV").compile(checkpointer=saver)
             assert zustand(graph, "s1")["schritt"] == "keiner"
             ausfuehren(graph, "s1", "start", modell="m1")
             assert zustand(graph, "s1")["schritt"] == "fragen"
@@ -433,6 +462,10 @@ def selfcheck():
             assert (bew / "template/anschreiben/main.tex").read_text() == vorlage  # template untouched
             assert con.execute("SELECT bewerbung_ordner FROM stellen").fetchone()[0] == ordner.name
             assert z["mail"] is None
+            assert fruehere_antworten(saver, con, "s1") == []  # own answers are in the prompt anyway
+            assert fruehere_antworten(saver, con, "s2") == [("Föo GmbH", ["Warum?"], "weil Python")]
+            assert "Bewerbung bei Föo GmbH:\nFragen:\n- Warum?\nAntwort: weil Python" in fruehere_text(fruehere_antworten(saver, con, "s2"))
+            assert fruehere_text([]) == ""
             try:
                 mail_schreiben(graph, "s9", "x", "m1")  # never started
                 raise AssertionError("mail for an unfinished application")
