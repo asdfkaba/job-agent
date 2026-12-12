@@ -82,6 +82,15 @@ def offen(ansicht: Literal["offen", "aussortiert", "ohne_grund", "bewerben"] = "
     return zeilen
 
 
+@app.get("/api/zaehler")
+def zaehler():
+    """Number of postings per view, plus applications not sent yet (marker on "Bewerben")."""
+    with db() as con:
+        z = {name: con.execute(f"SELECT COUNT(*) FROM ({sql})").fetchone()[0] for name, sql in ANSICHTEN.items()}
+        z["bewerben_offen"] = con.execute(f"SELECT COUNT(*) FROM ({BEWERBEN_SQL}) WHERE abgeschickt_am IS NULL").fetchone()[0]
+    return z
+
+
 @app.post("/api/stellen/{stelle_id:path}/entscheidung")
 def entscheiden(stelle_id: str, e: Entscheidung):
     grund = (e.grund or "").strip() or None

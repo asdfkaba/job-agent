@@ -21,10 +21,12 @@
   nav { background: #171a2b; color: #e8e9f3; overflow-y: auto; display: flex; flex-direction: column; }
   .logo { padding: 1.1rem 1.2rem .4rem; font-weight: 700; font-size: 1.15rem; letter-spacing: .01em; }
   .logo span { color: #a5a5ff; }
-  .umschalter { display: block; padding: .4rem 1.2rem 1rem; font-size: .8rem; color: #9ea3c0; text-transform: uppercase; letter-spacing: .06em; }
-  .umschalter select { display: block; width: 100%; margin-top: .3rem; padding: .5rem .6rem; border-radius: 8px;
-                       border: 1px solid #343a5c; background: #22263d; color: #fff; font: inherit; font-size: .95rem; text-transform: none; letter-spacing: 0; }
-  .liste { padding: 0 .6rem 1rem; }
+  .menue { list-style: none; margin: 0; padding: .3rem .6rem .8rem; border-bottom: 1px solid #2a2f4a; }
+  nav .menue button { display: flex; align-items: center; gap: .5rem; padding: .55rem .8rem; margin: .1rem 0; }
+  .menue .anzahl { margin-left: auto; font-size: .85rem; color: #9ea3c0; font-variant-numeric: tabular-nums; }
+  .menue button[aria-current="true"] .anzahl { color: #fff; }
+  .menue .marker { font-size: .72rem; font-weight: 600; padding: .1rem .45rem; border-radius: 999px; background: #f59e0b; color: #1f1400; }
+  .liste { padding: .6rem .6rem 1rem; }
   .liste p { color: #9ea3c0; padding: 0 .6rem; }
   nav button { display: block; width: 100%; text-align: left; padding: .7rem .8rem; margin: .15rem 0; border: 0; border-radius: 10px;
                background: none; color: inherit; font: inherit; cursor: pointer; transition: background .15s; }
@@ -99,14 +101,16 @@
   <main>
     <nav aria-label="Stellen">
       <div class="logo">Job<span>·</span>Agent</div>
-      <label class="umschalter">Ansicht
-        <select v-model="ansicht" @change="aktiv = null; ergebnis = null; laden()">
-          <option value="offen">Offen</option>
-          <option value="aussortiert">Aussortiert (Stichprobe des Vorfilters)</option>
-          <option value="ohne_grund">Entschieden, ohne Grund</option>
-          <option value="bewerben">Bewerben (Anschreiben)</option>
-        </select>
-      </label>
+      <ul class="menue" aria-label="Ansicht">
+        <li v-for="[wert, name, hilfe] in ansichten" :key="wert">
+          <button :aria-current="ansicht === wert" :title="hilfe" @click="ansichtWaehlen(wert)">
+            <span>{{ name }}</span>
+            <span v-if="wert === 'bewerben' && zaehler.bewerben_offen" class="marker"
+                  :title="`${zaehler.bewerben_offen} noch nicht abgeschickt`">{{ zaehler.bewerben_offen }} in Arbeit</span>
+            <span class="anzahl">{{ zaehler[wert] ?? "" }}</span>
+          </button>
+        </li>
+      </ul>
       <div class="liste">
       <p v-if="!offen.length">Keine Stellen in dieser Ansicht.</p>
       <button v-for="s in offen" :key="s.id" @click="waehlen(s)" :aria-current="aktiv && aktiv.id === s.id">
@@ -242,7 +246,11 @@
 </div>
 <script>
 Vue.createApp({
-  data: () => ({ offen: [], ansicht: "offen", aktiv: null, grund: "", ergebnis: null, fehler: "",
+  data: () => ({ offen: [], ansicht: "offen", zaehler: {},
+    ansichten: [["offen", "Offen", "Noch nicht entschiedene Stellen"],
+                ["bewerben", "Bewerben", "Anschreiben und Abschicken"],
+                ["ohne_grund", "Ohne Grund", "Entschieden, aber ohne Grund"],
+                ["aussortiert", "Aussortiert", "Stichprobe des Vorfilters"]], aktiv: null, grund: "", ergebnis: null, fehler: "",
                  az: null, laeuft: false, modell: "", modelle: [], text: "", bearbeitet: null, vorschauUrl: null, vorschauSeiten: 0, vorschauLaeuft: false, hinweise: [], seiten: null, seitenTimer: null }),
   watch: {
     bearbeitet: {  // real page count from a LaTeX build, shortly after the last change
@@ -275,7 +283,11 @@ Vue.createApp({
     if (r.ok) { const d = await r.json(); this.modelle = d.modelle; this.modell = d.standard; }
   },
   methods: {
+    ansichtWaehlen(wert) {
+      this.ansicht = wert; this.aktiv = null; this.ergebnis = null; this.laden();
+    },
     async laden() {
+      fetch("/api/zaehler").then(r => r.json()).then(z => { this.zaehler = z; });
       const r = await fetch(`/api/offen?ansicht=${this.ansicht}`);
       this.offen = await r.json();
     },
