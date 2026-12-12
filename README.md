@@ -31,6 +31,8 @@ agent built with LangChain. The cover-letter workflow uses LangGraph.
 | `langchain-variante/anschreiben.py` | cover-letter workflow (LangGraph, pauses for your answers and approval) |
 | `taskz.py` | optional: one [Taskz](https://github.com/asdfkaba/Taskz) task per application |
 | `vv.py` | optional: imports placement offers of the German employment agency (BA) from PDFs |
+| `db.py` | creates `jobsuche.db` and imports postings (JSON) |
+| `examples/jobsuche-skill/` | example Claude Code skill that searches postings and feeds them in |
 | `systemd/` | user units for the web UI and the placement-offer import |
 
 ## Requirements
@@ -101,20 +103,45 @@ decision. Other PDFs in the folder are left alone. Log: `journalctl --user -u jo
 
 ## Data
 
-`jobsuche.db` is filled by a separate job-search script that is not part of this repo. The code expects these tables:
+Everything lives in one SQLite file, `jobsuche.db` (`JOBSUCHE_DB`). The agent does not search for jobs itself: you
+put postings in, it rates them, you decide in the UI.
 
-- `stellen`: one row per posting: `id`, `quelle`, `url`, `firma`, `titel`, `ort`, `frist`, `gesehen_am`,
-  `anzeige_text`, `entscheidung` (`bewerben`/`vormerken`/`nichts`, NULL = undecided), `grund`, `taskz_id`, `ausgang`,
-  `duplikat_von` (the UI adds `bewerbung_ordner` and `abgeschickt_am`)
-- `bewertungen`: ratings: `stelle_id`, `datum`, `bewerter`, `einschaetzung`, `begruendung`, `gelesen`
-- `embeddings`: `stelle_id`, `modell`, `darstellung`, `vektor` (float32 bytes), filled by `gedaechtnis.py`
+**Getting postings in.** `db.py` creates the database and imports postings as JSON:
 
-Cover-letter state is kept in `anschreiben.db` (LangGraph checkpoints).
+```sh
+python3 db.py add < stellen.json
+```
+
+```json
+[{"id": "10000-1234567890-S", "quelle": "ba", "url": "https://…", "firma": "Beispiel GmbH",
+  "titel": "Python-Entwickler (m/w/d)", "ort": "Nürnberg", "frist": null,
+  "text_datei": "/tmp/anzeige.txt", "einschaetzung": "passt", "begruendung": "Python backend, fits the CV.",
+  "gelesen": true}]
+```
+
+`id` must be stable per posting (e.g. the board's reference number). `text_datei` points to the ad text
+(or pass `anzeige_text` directly); without text the agent cannot rate the posting. `einschaetzung` is a first
+assessment by whoever found the posting (`passt`, `quereinstieg`, `grenzfall`, `weg`, `ungelesen`); it is stored as a
+rating like the agent's, so the pre-filter can be evaluated too. Importing a posting again only fills in missing
+fields. The same posting from a second source gets its own row with `duplikat_von` set to the first ID.
+
+Where the JSON comes from is up to you: a script for a job board's API, job-alert e-mails, or an LLM assistant
+that does the search. [`examples/jobsuche-skill/SKILL.md`](examples/jobsuche-skill/SKILL.md) is a
+[Claude Code skill](https://code.claude.com/docs/en/skills) that does this: it collects postings, reads
+them, pre-filters against `kriterien.md`, imports them with `db.py` and runs `agent.py --offen`.
+
+**Tables.**
+- `stellen`: one row per posting, with your decision in `entscheidung` (`bewerben`/`vormerken`/`nichts`,
+  NULL = undecided) and `grund`
+- `bewertungen`: every rating of a posting (the pre-filter's and each agent version's), compared by `eval.py`
+- `embeddings`: vectors for the memory, filled by `gedaechtnis.py`
+
+The full schema is in `db.py`. Cover-letter state is kept separately in `anschreiben.db` (LangGraph checkpoints).
 
 ## Self-checks
 
 ```sh
-python3 agent.py --selfcheck && python3 eval.py --selfcheck && python3 gedaechtnis.py --selfcheck
+python3 agent.py --selfcheck && python3 eval.py --selfcheck && python3 gedaechtnis.py --selfcheck && python3 db.py selfcheck
 uv run --project langchain-variante python taskz.py
 uv run --project langchain-variante python vv.py --selfcheck
 cd langchain-variante && uv run python anschreiben.py --selfcheck && uv run python agent_lc.py --selfcheck
