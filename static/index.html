@@ -223,6 +223,27 @@
                 </li>
               </ul>
               <p v-else><a :href="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" target="_blank">Bewerbungsmappe öffnen</a></p>
+              <details :open="!!az.mail">
+                <summary>Mailtext (für Bewerbungen per E-Mail)</summary>
+                <template v-if="az.mail">
+                  <p class="meta">von {{ az.mail.modell }}<span v-if="az.mail.usd"> · {{ cent(az.mail.usd) }}</span></p>
+                  <label>An <input v-model="az.mail.an" placeholder="keine Adresse in der Anzeige gefunden"></label>
+                  <label>Betreff <input v-model="az.mail.betreff"></label>
+                  <label>Text <textarea v-model="az.mail.text" rows="9"></textarea></label>
+                  <p v-if="az.mail.freigegeben"><span class="chip fertig">freigegeben</span> <span class="meta">gespeichert als {{ az.mail.freigegeben }}</span></p>
+                  <p><a :href="`mailto:${encodeURIComponent(az.mail.an)}?subject=${encodeURIComponent(az.mail.betreff)}&body=${encodeURIComponent(az.mail.text)}`">Im Mailprogramm öffnen</a>
+                    <span class="meta">– Bewerbungsmappe von Hand anhängen</span></p>
+                </template>
+                <div class="zeile">
+                  <label>Modell <input list="modelle" v-model="modell"></label>
+                  <small class="meta">{{ preis }}</small>
+                </div>
+                <label>{{ az.mail ? "Änderungswunsch" : "Wunsch (optional)" }} <textarea v-model="text" rows="3"
+                  placeholder="z. B. „Gehaltsvorstellung 55k nennen“ – oder oben direkt im Text ändern"></textarea></label>
+                <button :class="{ primaer: !az.mail }" :disabled="laeuft" @click="mailSchreiben('schreiben')">{{ az.mail ? "Überarbeiten" : "Mailtext schreiben" }}</button>
+                <button v-if="az.mail" class="gut" :disabled="laeuft" @click="mailSchreiben('freigeben')"
+                  title="Speichert An, Betreff und Text (mit deinen Änderungen) als mail.md im einreichen-Ordner">Mail freigeben</button>
+              </details>
               <iframe :src="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf#view=FitH`" class="pdf" title="Bewerbungsmappe"></iframe>
               <ul v-if="hinweise.length" class="hinweise"><li v-for="h in hinweise">{{ h }}</li></ul>
               <p v-if="aktiv.abgeschickt_am"><span class="chip fertig">abgeschickt am {{ datum(aktiv.abgeschickt_am) }}</span></p>
@@ -375,6 +396,19 @@ Vue.createApp({
       return "https://www.google.com/search?q=" + encodeURIComponent(`"${s.firma}" ${s.titel} Stellenanzeige`);
     },
     datum(iso) { return new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }); },
+    async mailSchreiben(aktion) {
+      this.fehler = ""; this.laeuft = true;
+      try {
+        const bisher = this.az.mail && { betreff: this.az.mail.betreff, text: this.az.mail.text };
+        const r = await fetch(`/api/mailtext/${encodeURIComponent(this.aktiv.id)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ aktion, an: this.az.mail?.an || "", modell: this.modell, text: this.text, bisher }),
+        });
+        const d = await r.json();
+        if (!r.ok) { this.fehler = `Fehlgeschlagen: ${d.detail}`; return; }
+        this.az = d; this.text = "";
+      } finally { this.laeuft = false; }
+    },
     async abschicken() {
       if (!confirm("Bewerbung als abgeschickt markieren? Der Taskz-Task wandert nach „Abgeschickt“.")) return;
       this.fehler = ""; this.laeuft = true;

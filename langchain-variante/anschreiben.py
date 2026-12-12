@@ -79,6 +79,23 @@ class Entwurf(BaseModel):
     absaetze: list[str]
 
 
+class Mail(BaseModel):
+    betreff: str
+    text: str = Field(description="von der Anrede bis einschließlich Grußformel, ohne Namen")
+
+
+MAIL_REGELN = """Du schreibst die kurze E-Mail, mit der ein Bewerber seine Bewerbung verschickt.
+- Anschreiben, Lebenslauf und Zeugnis hängen zusammen als eine PDF-Bewerbungsmappe an. Die Mail verweist darauf und
+  wiederholt das Anschreiben nicht: 2-4 Sätze.
+- Anrede und Form (Du/Sie) wie im Anschreiben, solange der Bewerber nichts anderes wünscht.
+- Verlangt die Anzeige etwas für die Mail (Kennziffer im Betreff, Gehaltsvorstellung, Eintrittstermin), aufnehmen,
+  wenn es im Anschreiben oder in den Antworten des Bewerbers steht; sonst sichtbar [TODO: ...] setzen.
+- Ist die Anzeige ein Vermittlungsvorschlag der Bundesagentur für Arbeit, die BA nicht erwähnen.
+- Mit einer Grußformel enden, ohne Namen; den Namen setzt das Programm darunter.
+- Keine Floskeln wie „Ich hoffe, diese Mail erreicht Sie gut“, keine übertriebenen Formulierungen.
+- Wünsche des Bewerbers haben Vorrang vor allen Regeln hier (z. B. Du statt Sie: dann auch Anrede und Gruß anpassen)."""
+
+
 class Zustand(TypedDict, total=False):
     stelle_id: str
     ordner: str
@@ -92,6 +109,7 @@ class Zustand(TypedDict, total=False):
     freigegeben: bool
     pdf: str
     dateien: list[str]  # single PDFs in <ordner>/einreichen/
+    mail: dict  # cover mail for applications by e-mail (betreff, text, modell, usd); written after "fertig"
 
 
 def llm(modell):
@@ -131,6 +149,11 @@ def main_tex(vorlage, e):
     s, n = re.subn(r"\\opening\{.*?\}.*?\\closing", lambda _: body, s, count=1, flags=re.S)
     assert n == 1, "template main.tex has no \\opening ... \\closing"
     return s
+
+
+def name_aus(mappe):
+    """Applicant name from the combined PDF's file name, as build.sh writes it (bewerbungsmappe_vor_nach.pdf)."""
+    return [w.capitalize() for w in pathlib.Path(mappe).stem.removeprefix("bewerbungsmappe_").split("_")]
 
 
 def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
@@ -192,7 +215,7 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN):
         subprocess.run(["bash", "build.sh"], cwd=ordner, check=True, capture_output=True)
         mappe = next(ordner.glob("bewerbungsmappe_*.pdf"))
         # Single files for portals with separate uploads; names follow the combined PDF from build.sh.
-        name = "_".join(w.capitalize() for w in mappe.stem.removeprefix("bewerbungsmappe_").split("_"))
+        name = "_".join(name_aus(mappe))
         einreichen = ordner / "einreichen"
         einreichen.mkdir(exist_ok=True)
         dateien = []
@@ -286,6 +309,37 @@ def ausfuehren(graph, stelle_id, aktion, text=None, modell=None, entwurf=None):
         raise ValueError(aktion)
 
 
+def mail_schreiben(graph, stelle_id, anzeige, modell, wunsch=None, bisher=None):
+    """Write (or, with wunsch and bisher, revise) the cover mail of a finished application and store it."""
+    if zustand(graph, stelle_id)["schritt"] != "fertig":
+        raise FalscherSchritt("Den Mailtext gibt es erst nach der Freigabe")
+    cfg = {"configurable": {"thread_id": stelle_id}}
+    v = graph.get_state(cfg).values
+    name = " ".join(name_aus(v["pdf"]))  # added here: personal data stays out of the prompt
+    if bisher:
+        bisher = {**bisher, "text": bisher["text"].rstrip().removesuffix(name).rstrip()}
+        auftrag = f"Bisherige Mail:\n{bisher}\n\nÄnderungswunsch des Bewerbers (unbedingt umsetzen): {wunsch or 'keiner, nur verbessern'}"
+    else:
+        auftrag = "Schreibe die Mail." + (f" Wunsch des Bewerbers: {wunsch}" if wunsch else "")
+    m, usd = strukturiert(modell, Mail, [
+        ("system", MAIL_REGELN),
+        ("user", f"Anzeige:\n{anzeige}\n\nFreigegebenes Anschreiben: {v['entwuerfe'][-1]['entwurf']}\n\n"
+                 f"Antworten des Bewerbers: {v.get('antworten', '')}\n\n{auftrag}")])
+    mail = {"betreff": m.betreff, "text": f"{m.text.rstrip()}\n{name}", "modell": modell, "usd": usd}
+    graph.update_state(cfg, {"mail": mail, "kosten": v.get("kosten", []) + [{"schritt": "mail", "modell": modell, "usd": usd}]})
+
+
+def mail_freigeben(graph, stelle_id, an, betreff, text):
+    """Store the mail as approved (with edits by hand) and write it to <ordner>/einreichen/mail.md."""
+    if zustand(graph, stelle_id)["schritt"] != "fertig":
+        raise FalscherSchritt("Den Mailtext gibt es erst nach der Freigabe")
+    cfg = {"configurable": {"thread_id": stelle_id}}
+    v = graph.get_state(cfg).values
+    datei = pathlib.Path(v["ordner"]) / "einreichen/mail.md"
+    datei.write_text(f"**An:** {an}\n**Betreff:** {betreff}\n\n{text.strip()}\n", encoding="utf-8")
+    graph.update_state(cfg, {"mail": {**(v.get("mail") or {}), "an": an, "betreff": betreff, "text": text, "freigegeben": str(datei)}})
+
+
 def zustand(graph, stelle_id):
     """Where the workflow stands: keiner, fragen, pruefen, fehler (a step raised; retry with weiter) or fertig."""
     s = graph.get_state({"configurable": {"thread_id": stelle_id}})
@@ -299,6 +353,7 @@ def zustand(graph, stelle_id):
     return {"schritt": schritt, "modell": v.get("modell"), "analyse": v.get("analyse"),
             "entwuerfe": v.get("entwuerfe", []), "ordner": v.get("ordner"), "pdf": v.get("pdf"),
             "dateien": v.get("dateien", []),
+            "mail": v.get("mail"),
             "kosten_usd": sum(k["usd"] for k in v.get("kosten", []))}
 
 
@@ -340,7 +395,9 @@ def selfcheck():
 
     fake = Fake(messages=iter([antwort("Analyse", analyse), antwort("Entwurf", entwurf),
                                antwort("Entwurf", {**entwurf, "absaetze": ["Mittel."]}),
-                               antwort("Entwurf", {**entwurf, "absaetze": ["Kürzer."]})]))
+                               antwort("Entwurf", {**entwurf, "absaetze": ["Kürzer."]}),
+                               antwort("Mail", {"betreff": "Bewerbung", "text": "Hallo,\n\nanbei.\n\nGrüße"}),
+                               antwort("Mail", {"betreff": "Bewerbung, Kennziffer 7", "text": "Hallo,\n\nanbei, Kennziffer 7.\n\nGrüße"})]))
     global llm
     llm_alt, llm = llm, lambda modell: fake
     try:
@@ -375,6 +432,24 @@ def selfcheck():
             assert "Kürzer.\n\nVon Hand." in (ordner / "anschreiben/main.tex").read_text()
             assert (bew / "template/anschreiben/main.tex").read_text() == vorlage  # template untouched
             assert con.execute("SELECT bewerbung_ordner FROM stellen").fetchone()[0] == ordner.name
+            assert z["mail"] is None
+            try:
+                mail_schreiben(graph, "s9", "x", "m1")  # never started
+                raise AssertionError("mail for an unfinished application")
+            except FalscherSchritt:
+                pass
+            mail_schreiben(graph, "s1", "Python", "m4")
+            z = zustand(graph, "s1")
+            assert z["schritt"] == "fertig" and z["mail"]["text"] == "Hallo,\n\nanbei.\n\nGrüße\nMax Muster", z["mail"]
+            mail_schreiben(graph, "s1", "Python", "m4", "Kennziffer 7 rein", {"betreff": "B", "text": z["mail"]["text"]})
+            z = zustand(graph, "s1")
+            assert z["mail"]["betreff"] == "Bewerbung, Kennziffer 7" and z["mail"]["text"].endswith("Grüße\nMax Muster")
+            assert z["schritt"] == "fertig" and z["pdf"].endswith(".pdf")
+            mail_freigeben(graph, "s1", "a@b.de", "Betreff von Hand", "Hallo,\n\nanbei.\n\nGrüße\nMax Muster\n")
+            z = zustand(graph, "s1")
+            assert (ordner / "einreichen/mail.md").read_text() == "**An:** a@b.de\n**Betreff:** Betreff von Hand\n\nHallo,\n\nanbei.\n\nGrüße\nMax Muster\n"
+            assert z["mail"]["freigegeben"].endswith("mail.md") and z["mail"]["betreff"] == "Betreff von Hand" and z["mail"]["an"] == "a@b.de"
+            assert [pathlib.Path(d).name for d in z["dateien"]][-1] == "Zeugnis_Max_Muster.pdf"  # upload list unchanged
 
             # A failing model call leaves the run at that step, shown as "fehler" so the UI can offer a retry.
             con.execute("INSERT INTO stellen VALUES ('s2', 'Bar AG', 'Ops', 'Linux', NULL, NULL)")

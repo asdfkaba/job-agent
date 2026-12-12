@@ -6,6 +6,7 @@ DB path from env JOBSUCHE_DB (default ~/Bewerbungen/jobsuche/jobsuche.db); LLM s
 import functools
 import json
 import os
+import re
 import pathlib
 import sqlite3
 import subprocess
@@ -207,6 +208,11 @@ def anschreiben_zustand(stelle_id: str):
     z = anschreiben.zustand(graph(), stelle_id)
     if stelle_id in LAUFEND:
         z["schritt"] = "laeuft"
+    if z["mail"] and not z["mail"].get("an"):  # recipient for applications by e-mail: first address in the ad, if any
+        with db() as con:
+            text = con.execute("SELECT anzeige_text FROM stellen WHERE id = ?", (stelle_id,)).fetchone()[0] or ""
+        an = re.search(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", text)
+        z["mail"]["an"] = an.group(0) if an else ""
     return z
 
 
@@ -229,6 +235,39 @@ def anschreiben_schritt(stelle_id: str, s: Schritt):
         raise HTTPException(502, f"{type(e).__name__}: {str(e)[:300]}")
     finally:
         LAUFEND.discard(stelle_id)
+
+
+class MailWunsch(BaseModel):
+    aktion: Literal["schreiben", "freigeben"] = "schreiben"
+    an: str = ""
+    modell: str | None = None
+    text: str | None = None  # change request
+    bisher: anschreiben.Mail | None = None  # current mail, possibly edited by hand: base for the revision
+
+
+@app.post("/api/mailtext/{stelle_id:path}")
+def mailtext(stelle_id: str, w: MailWunsch):
+    with db() as con:
+        firma, titel, text = con.execute("SELECT firma, titel, anzeige_text FROM stellen WHERE id = ?", (stelle_id,)).fetchone()
+    LAUFEND.add(stelle_id)
+    try:
+        with LOCK:
+            if w.aktion == "freigeben":
+                if not w.bisher:
+                    raise HTTPException(422, "Mailtext fehlt")
+                anschreiben.mail_freigeben(graph(), stelle_id, w.an, w.bisher.betreff, w.bisher.text)
+            else:
+                anschreiben.mail_schreiben(graph(), stelle_id, f"{firma} – {titel}\n{text or ''}", w.modell or anschreiben.standard_modell(),
+                                           (w.text or "").strip() or None, w.bisher.model_dump() if w.bisher else None)
+    except anschreiben.FalscherSchritt as e:
+        raise HTTPException(409, str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"{type(e).__name__}: {str(e)[:300]}")
+    finally:
+        LAUFEND.discard(stelle_id)
+    return anschreiben_zustand(stelle_id)  # only now: inside the try it would still report "laeuft"
 
 
 def taskz_unterlagen(stelle_id, dateien):
