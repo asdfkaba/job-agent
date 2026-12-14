@@ -104,6 +104,5 @@ summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 .ablauf li.aktuell::before { color: var(--brand); border-color: #fff; }
 .ablauf li.fehler { color: #a32a40; background: var(--bad-soft); }
 .ablauf li.fehler::before { content: "!"; background: var(--bad); border-color: var(--bad); color: #fff; }
-/* "Kosten": below the views, separated by a line; active only in a muted tone, it is no list view */
+/* "Kosten": below the views, separated by a line */
 .menue .trenner { border-top: 1px solid #2a2f4a; margin-top: .4rem; padding-top: .4rem; }
-nav .menue .trenner button[aria-current="true"] { background: #22263d; }
