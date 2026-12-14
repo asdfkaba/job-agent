@@ -37,7 +37,7 @@ nav button[aria-current="true"] small { color: #e3e3ff; }
 .chip.arbeit { background: var(--brand-soft); color: #4040b0; }
 .chip.nichts { background: var(--bad-soft); color: #a32a40; }
 section { overflow-y: auto; padding: 2rem 2rem; }
-.inhalt { max-width: 100rem; margin: 0 auto; }
+.inhalt { max-width: 80rem; margin: 0 auto; }
 h1 { font-size: 1.6rem; line-height: 1.25; margin: .2rem 0 .3rem; }
 h2 { font-size: 1.15rem; margin: 0 0 .8rem; }
 h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 1.2rem 0 .3rem; }
