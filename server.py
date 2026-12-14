@@ -370,19 +370,25 @@ def modelle():
     standard = anschreiben.standard_modell()
     if "openrouter.ai" not in os.environ["LLM_BASE_URL"]:
         return {"standard": standard, "modelle": [{"id": standard, "preis": ""}]}
-    def liste(filter):
-        with urllib.request.urlopen(f"https://openrouter.ai/api/v1/models?supported_parameters=tools{filter}", timeout=20) as r:
+    def lesen(pfad):
+        with urllib.request.urlopen(f"https://openrouter.ai/api/v1/{pfad}", timeout=20) as r:
             return json.load(r)["data"]
-    daten = liste("")
-    # models without a zero-data-retention endpoint may have the provider keep the prompt (CV, letter): marked in the UI
-    zdr = {m["id"] for m in liste("&zdr=true")}
+    daten = lesen("models?supported_parameters=tools")
+    # Endpoints with a data commitment: ZDR (no storage) or Safety Retention (stored for abuse checks only, no training).
+    # A model missing here has no commitment: the provider may store and train under its own terms.
+    zusagen = {}
+    for e in lesen("endpoints/zdr"):
+        zusagen.setdefault(e["model_id"], {})[e["provider_name"]] = "Safety Retention" if e["safety_retention"] else "ZDR"
+    def daten_stufe(mid):
+        stufen = set(zusagen.get(mid, {}).values())
+        return "ZDR" if stufen == {"ZDR"} else "ZDR/Safety" if len(stufen) == 2 else stufen.pop() if stufen else "keine Zusage"
     grenze = time.time() - 120 * 86400  # older releases are superseded and often pricier (e.g. Opus 4.1)
     aktuell = [m for m in daten if m["id"] == standard or (
         m.get("created", 0) > grenze and ":" not in m["id"] and not m["id"].startswith("~")  # no :batch/:free, no aliases
         and m.get("architecture", {}).get("output_modalities", ["text"]) == ["text"])]  # no image generators
     return {"standard": standard, "modelle": sorted(
         ({"id": m["id"], "preis": f"{float(m['pricing']['prompt']) * 1e6:.2f} / {float(m['pricing']['completion']) * 1e6:.2f} $",
-          "zdr": m["id"] in zdr}
+          "daten": daten_stufe(m["id"]), "hoster": zusagen.get(m["id"], {}), "offen": bool(m.get("is_open_weight"))}
          for m in aktuell), key=lambda m: m["id"])}
 
 

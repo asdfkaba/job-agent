@@ -17,6 +17,18 @@ const treffer = computed(() => {
   return props.modelle.filter(m => m.id.toLowerCase().includes(q));
 });
 
+const DATEN = {
+  "ZDR": { klasse: "gut", text: "keine Speicherung nach der Verarbeitung" },
+  "ZDR/Safety": { klasse: "gut", text: "je nach Hoster ZDR oder Speicherung nur zur Missbrauchserkennung" },
+  "Safety Retention": { klasse: "mittel", text: "Speicherung nur zur Missbrauchserkennung, kein Training" },
+  "keine Zusage": { klasse: "schlecht", text: "keine Zusage: Speichern und Training nach Bedingungen des Anbieters möglich" },
+} as const;
+
+function hosterText(m: Modell) {
+  const h = Object.entries(m.hoster ?? {}).map(([name, s]) => `${name}: ${s}`);
+  return `${DATEN[m.daten!].text}${h.length ? `\nHoster mit Zusage: ${h.join(", ")}` : ""}`;
+}
+
 function oeffnen() { offen.value = true; aktiv.value = treffer.value.findIndex(m => m.id === wert.value); }
 function waehlen(m: Modell) { wert.value = m.id; offen.value = false; }
 
@@ -45,8 +57,10 @@ function taste(e: KeyboardEvent) {
       <!-- mousedown.prevent keeps the focus in the input, so blur does not close the list before the click -->
       <li v-for="(m, i) in treffer" :id="`${id}-${i}`" :key="m.id" role="option" :aria-selected="i === aktiv"
           @mousedown.prevent="waehlen(m)" @mousemove="aktiv = i">
-        <span>{{ m.id }}<small v-if="m.zdr === false" class="ohne-zdr"
-              title="Kein Zero-Data-Retention-Endpunkt: der Anbieter darf den Prompt speichern">ohne ZDR</small></span>
+        <span>{{ m.id }}
+          <span v-if="m.daten" class="label" :class="DATEN[m.daten].klasse" :title="hosterText(m)">{{ m.daten }}</span>
+          <span v-if="m.offen !== undefined" class="label" :title="m.offen ? 'Gewichte veröffentlicht, läuft aber bei einem fremden Hoster' : 'Gewichte nicht veröffentlicht'">{{ m.offen ? "offene Gewichte" : "proprietär" }}</span>
+        </span>
         <small v-if="m.preis">{{ m.preis }}</small>
       </li>
     </ul>

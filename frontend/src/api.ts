@@ -82,7 +82,9 @@ export interface Zustand {
 export interface Modell {
   id: string;
   preis: string;
-  zdr?: boolean;  // false: no zero-data-retention endpoint, the provider may keep the prompt
+  daten?: "ZDR" | "ZDR/Safety" | "Safety Retention" | "keine Zusage";  // OpenRouter's data policy tier
+  hoster?: Record<string, "ZDR" | "Safety Retention">;  // hosters with a commitment; others may serve it too
+  offen?: boolean;  // open weights
 }
 
 export class ApiFehler extends Error {}
