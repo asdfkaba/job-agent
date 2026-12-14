@@ -15,6 +15,7 @@ const props = defineProps<{ stelle: Stelle }>();
 
 const az = ref<Zustand | null>(null);
 const laeuft = ref(false);
+const laeuftText = ref(""); // what is running: only some actions call a model
 const fehler = ref("");
 const hinweise = ref<string[]>([]);
 const text = ref("");
@@ -115,6 +116,8 @@ async function schritt(aktion: Aktion) {
   if (aktion === "zurueck" && !confirm("Zurück zum letzten Entwurf? Der Taskz-Task geht zurück nach „Interessant“, "
       + "die Bewerbung gilt als nicht abgeschickt. Nach erneuter Freigabe werden die PDFs neu gebaut und überschrieben.")) return;
   fehler.value = ""; laeuft.value = true;
+  laeuftText.value = aktion === "freigeben" ? "LaTeX baut die Bewerbungsmappe …"
+    : aktion === "zurueck" ? "Setzt die Bewerbung zurück …" : "Das Modell arbeitet … (10–60 Sekunden)";
   try {
     const d = await post<Zustand>(pfad.value, { aktion, text: text.value, modell: modell.value, entwurf: brief });
     az.value = d; text.value = ""; hinweise.value = d.hinweise || [];
@@ -128,6 +131,7 @@ async function schritt(aktion: Aktion) {
 async function mailSchreiben(aktion: "schreiben" | "freigeben") {
   const z = az.value!;
   fehler.value = ""; laeuft.value = true;
+  laeuftText.value = aktion === "freigeben" ? "Speichert die Mail …" : "Das Modell schreibt die Mail …";
   try {
     const bisher = z.mail && { betreff: z.mail.betreff, text: z.mail.text };
     az.value = await post<Zustand>(`/api/mailtext/${enc(props.stelle.id)}`,
@@ -140,7 +144,7 @@ async function mailSchreiben(aktion: "schreiben" | "freigeben") {
 
 async function abschicken() {
   if (!confirm("Bewerbung als abgeschickt markieren? Der Taskz-Task wandert nach „Abgeschickt“.")) return;
-  fehler.value = ""; laeuft.value = true;
+  fehler.value = ""; laeuft.value = true; laeuftText.value = "Speichert …";
   try {
     const d = await post<{ abgeschickt_am: string; hinweise: string[] }>(`/api/stellen/${enc(props.stelle.id)}/abgeschickt`);
     hinweise.value = d.hinweise;
@@ -178,7 +182,7 @@ const mailto = computed(() => {
           :aria-current="s.status === 'aktuell' || s.status === 'fehler' ? 'step' : undefined">{{ s.name }}</li>
     </ol>
     <ul v-if="hinweise.length" class="hinweise"><li v-for="h in hinweise" :key="h">{{ h }}</li></ul>
-    <p v-if="laeuft" class="laeuft">Das Modell arbeitet … (10–60 Sekunden)</p>
+    <p v-if="laeuft" class="laeuft">{{ laeuftText }}</p>
     <template v-else-if="az">
       <div v-if="!['fertig', 'laeuft'].includes(az.schritt) && !(az.schritt === 'keiner' && stelle.bewerbung_ordner)" class="zeile">
         <label>Modell <input list="modelle" v-model="modell" aria-describedby="preis"></label>
