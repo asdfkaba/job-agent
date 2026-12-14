@@ -7,6 +7,7 @@ let modellListe: Promise<{ standard: string; modelle: ModellT[] }> | null = null
 <script setup lang="ts">
 // Cover-letter workflow of one posting (LangGraph run on the server): questions, drafts, PDF, mail, sent.
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import ModellWahl from "./ModellWahl.vue";
 import { enc, get, post, type Brief, type Modell, type Stelle, type Zustand } from "../api";
 import { laden } from "../store";
 import { cent, datum } from "../util";
@@ -200,12 +201,11 @@ const mailto = computed(() => {
   <p v-if="fehler" class="fehler" role="alert">{{ fehler }}</p>
   <div class="anschreiben karte" aria-live="polite">
     <h2>Anschreiben <small v-if="az && az.kosten_usd" class="meta" style="font-weight:400">· bisher {{ cent(az.kosten_usd) }}</small></h2>
-    <datalist id="modelle"><option v-for="m in modelle" :key="m.id" :value="m.id">{{ m.preis }}</option></datalist>
     <ul v-if="hinweise.length" class="hinweise"><li v-for="h in hinweise" :key="h">{{ h }}</li></ul>
     <p v-if="laeuft" class="laeuft">{{ laeuftText }}</p>
     <template v-else-if="az">
       <div v-if="!['fertig', 'laeuft'].includes(az.schritt) && !(az.schritt === 'keiner' && stelle.bewerbung_ordner)" class="zeile">
-        <label>Modell <input list="modelle" v-model="modell" aria-describedby="preis"></label>
+        <label>Modell <ModellWahl v-model="modell" :modelle="modelle" aria-describedby="preis" /></label>
         <small id="preis" class="meta">{{ preis }}</small>
       </div>
       <p v-if="az.schritt === 'keiner' && stelle.bewerbung_ordner">Von Hand angelegt: Ordner <code>{{ stelle.bewerbung_ordner }}</code></p>
@@ -307,7 +307,7 @@ const mailto = computed(() => {
             <p><a :href="mailto">Im Mailprogramm öffnen</a> <span class="meta">– Bewerbungsmappe von Hand anhängen</span></p>
           </template>
           <div class="zeile">
-            <label>Modell <input list="modelle" v-model="modell"></label>
+            <label>Modell <ModellWahl v-model="modell" :modelle="modelle" /></label>
             <small class="meta">{{ preis }}</small>
           </div>
           <label>{{ az.mail ? "Änderungswunsch" : "Wunsch (optional)" }} <textarea v-model="text" rows="3"

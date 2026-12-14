@@ -116,3 +116,11 @@ summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 .ablauf li.fehler::before { content: "!"; background: #fff; color: var(--bad); }
 /* "Kosten": below the views, separated by a line */
 .menue .trenner { border-top: 1px solid #2a2f4a; margin-top: .4rem; padding-top: .4rem; }
+/* model picker: themed suggestion list instead of the browser's datalist popup */
+.modellwahl { position: relative; display: inline-block; }
+.modellwahl input { width: 24rem; max-width: 100%; }
+.modellwahl ul { position: absolute; z-index: 10; left: 0; top: calc(100% + 4px); min-width: 100%; max-height: 18rem; overflow-y: auto;
+  margin: 0; padding: .3rem; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.modellwahl li { display: flex; justify-content: space-between; gap: 1.5rem; padding: .4rem .6rem; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.modellwahl li small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.modellwahl li[aria-selected="true"] { background: var(--brand-soft); }
