@@ -363,6 +363,15 @@ def kosten():
             "modelle": sorted(modelle.values(), key=lambda m: -m["usd"]), "bewerter": bewerter}
 
 
+# Developers whose models the picker offers, with how far back (days) releases are listed: older ones are
+# superseded and often pricier. Mistral releases less often, so its current Medium/Small are older.
+# New labs stay out until someone has looked at them: the prompt holds the CV.
+ENTWICKLER = {"anthropic": 120, "openai": 120, "google": 120, "mistralai": 300,
+              "deepseek": 120, "qwen": 120, "z-ai": 120, "moonshotai": 120}
+# Variants for other jobs or with worse data terms (contributor: cheaper because the provider trains on the input)
+SONDERVARIANTE = re.compile(r"-(contributor|cyber|legal|vl|vision|omni)(-|$)")
+
+
 @app.get("/api/modelle")
 @functools.cache
 def modelle():
@@ -382,10 +391,14 @@ def modelle():
     def daten_stufe(mid):
         stufen = set(zusagen.get(mid, {}).values())
         return "ZDR" if stufen == {"ZDR"} else "ZDR/Safety" if len(stufen) == 2 else stufen.pop() if stufen else "keine Zusage"
-    grenze = time.time() - 120 * 86400  # older releases are superseded and often pricier (e.g. Opus 4.1)
-    aktuell = [m for m in daten if m["id"] == standard or (
-        m.get("created", 0) > grenze and ":" not in m["id"] and not m["id"].startswith("~")  # no :batch/:free, no aliases
-        and m.get("architecture", {}).get("output_modalities", ["text"]) == ["text"])]  # no image generators
+    def passt(m):
+        entwickler = m["id"].split("/")[0]
+        tage = ENTWICKLER.get(entwickler)
+        return (tage is not None and m.get("created", 0) > time.time() - tage * 86400
+                and ":" not in m["id"]  # no :batch/:free variants
+                and not SONDERVARIANTE.search(m["id"])
+                and m.get("architecture", {}).get("output_modalities", ["text"]) == ["text"])  # no image generators
+    aktuell = [m for m in daten if m["id"] == standard or passt(m)]
     return {"standard": standard, "modelle": sorted(
         ({"id": m["id"], "preis": f"{float(m['pricing']['prompt']) * 1e6:.2f} / {float(m['pricing']['completion']) * 1e6:.2f} $",
           "daten": daten_stufe(m["id"]), "hoster": zusagen.get(m["id"], {}), "offen": bool(m.get("is_open_weight"))}
