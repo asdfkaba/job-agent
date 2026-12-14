@@ -32,6 +32,8 @@ let abgebaut = false;
 
 const pfad = computed(() => `/api/anschreiben/${enc(props.stelle.id)}`);
 const entwurf = computed(() => az.value!.entwuerfe[az.value!.entwuerfe.length - 1]);
+// A letter needs a postal address: at least a line with a German postcode (or a visible [TODO]).
+const ohneAdresse = computed(() => !!bearbeitet.value && !/\b\d{5}\b|\[TODO/.test(bearbeitet.value.empfaenger));
 const zeichen = computed(() => (bearbeitet.value ? bearbeiteterBrief().absaetze.join(" ").length : 0));
 const preis = computed(() => {
   const m = modelle.value.find(m => m.id === modell.value);
@@ -112,6 +114,8 @@ async function schritt(aktion: Aktion) {
     brief = bearbeiteterBrief();
     if (aktion === "freigeben" && JSON.stringify(brief).includes("[TODO")
         && !confirm("Im Anschreiben steht noch ein [TODO]. Trotzdem freigeben?")) return;
+    if (aktion === "freigeben" && ohneAdresse.value
+        && !confirm("Beim Empfänger steht keine Postleitzahl, die Adresse fehlt wohl. Trotzdem freigeben?")) return;
   }
   if (aktion === "zurueck" && !confirm("Zurück zum letzten Entwurf? Der Taskz-Task geht zurück nach „Interessant“, "
       + "die Bewerbung gilt als nicht abgeschickt. Nach erneuter Freigabe werden die PDFs neu gebaut und überschrieben.")) return;
@@ -210,7 +214,9 @@ const mailto = computed(() => {
         <p class="meta">Entwurf {{ az.entwuerfe.length }} von {{ entwurf.modell }}<span v-if="entwurf.usd"> · {{ cent(entwurf.usd) }}</span></p>
         <p v-if="entwurf.entwurf.anmerkung" class="anmerkung"><strong>{{ entwurf.modell }}:</strong> {{ entwurf.entwurf.anmerkung }}</p>
         <div class="brief">
-          <label>Empfänger <textarea v-model="bearbeitet.empfaenger" rows="4"></textarea></label>
+          <label>Empfänger <textarea v-model="bearbeitet.empfaenger" rows="4" :aria-invalid="ohneAdresse"
+                                     aria-describedby="adresse"></textarea></label>
+          <p v-if="ohneAdresse" id="adresse" class="fehler">Keine Adresse: Straße und PLZ Ort fehlen beim Empfänger.</p>
           <label>Betreff <input v-model="bearbeitet.betreff"></label>
           <label>Anrede <input v-model="bearbeitet.anrede"></label>
           <label>Text (Absätze durch Leerzeile getrennt) <textarea v-model="bearbeitet.text" class="brieftext" aria-describedby="zaehler"></textarea></label>

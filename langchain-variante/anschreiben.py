@@ -74,7 +74,9 @@ class Analyse(BaseModel):
 
 
 class Entwurf(BaseModel):
-    empfaenger: list[str] = Field(description="Adresszeilen: Firma, ggf. Abteilung/Person, Straße, PLZ Ort")
+    empfaenger: list[str] = Field(description="Adresszeilen: Firma, ggf. Abteilung/Person, Straße, PLZ Ort. "
+                                              "Steht die Adresse nicht in der Anzeige: [TODO: Straße] und [TODO: PLZ Ort] "
+                                              "als eigene Zeilen, nie nur den Firmennamen")
     betreff: str
     anrede: str = Field(description="z. B. „Sehr geehrte Frau Müller,“")
     absaetze: list[str]
