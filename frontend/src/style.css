@@ -110,6 +110,7 @@ summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 nav .zahnrad { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; padding: 0; margin: 0; color: #9ea3c0; border-radius: 8px; }
 nav .zahnrad:hover, nav .zahnrad[aria-expanded="true"] { color: #fff; background: #22263d; }
 .einstellungen-menue { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 10; min-width: 10rem; list-style: none;
-  margin: 0; padding: .3rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
-.einstellungen-menue a { display: block; padding: .45rem .7rem; border-radius: 6px; color: var(--ink); text-decoration: none; }
-.einstellungen-menue a:hover, .einstellungen-menue a.router-link-active { background: var(--brand-soft); }
+  margin: 0; padding: .3rem; background: #22263d; border: 1px solid #2f3555; border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.einstellungen-menue a { display: block; padding: .45rem .7rem; border-radius: 6px; color: #e8e9f3; text-decoration: none; }
+.einstellungen-menue a:hover { background: #2c3150; }
+.einstellungen-menue a.router-link-active { background: var(--brand); color: #fff; }
