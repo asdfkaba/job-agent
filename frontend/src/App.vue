@@ -61,6 +61,11 @@ const ANSCHREIBEN_CHIP: Record<string, string> = { "fertig": "fertig", "in Arbei
             <span class="anzahl">{{ liste.zaehler[wert] ?? "" }}</span>
           </button>
         </li>
+        <li class="trenner">
+          <button :aria-current="route.name === 'kosten'" title="Erfasste LLM-Kosten" @click="router.push({ name: 'kosten' })">
+            <span>Kosten</span>
+          </button>
+        </li>
       </ul>
       <div v-if="ansicht" class="liste">
         <p v-if="liste.geladen && !liste.stellen.length">Keine Stellen in dieser Ansicht.</p>
@@ -80,13 +85,6 @@ const ANSCHREIBEN_CHIP: Record<string, string> = { "fertig": "fertig", "in Arbei
           </button>
         </template>
       </div>
-      <ul class="menue fuss" aria-label="Weiteres">
-        <li>
-          <button :aria-current="route.name === 'kosten'" title="Erfasste LLM-Kosten" @click="router.push({ name: 'kosten' })">
-            <span>Kosten</span>
-          </button>
-        </li>
-      </ul>
     </nav>
     <section><div class="inhalt"><RouterView /></div></section>
   </main>
