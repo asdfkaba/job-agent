@@ -151,13 +151,14 @@ def run_tool(name, args, ctx):
     if name == "aehnliche_entscheidungen":
         return gedaechtnis.als_text(gedaechtnis.aehnliche(ctx["con"], ctx["stelle_id"]))
     if name == "laufende_bewerbungen":
-        firma, = ctx["con"].execute("SELECT firma FROM stellen WHERE id = ?", (ctx["stelle_id"],)).fetchone()
+        firma, eigener_task = ctx["con"].execute("SELECT firma, taskz_id FROM stellen WHERE id = ?",
+                                                 (ctx["stelle_id"],)).fetchone()
         # DB catches names the board abbreviates ("ABC" for Alpha Beta Consulting); the board also knows older ones.
         treffer = [f"{t} (laut Entscheidung „bewerben“)" for t, in ctx["con"].execute(
             "SELECT titel FROM stellen WHERE firma = ? AND entscheidung = 'bewerben' AND id != ? AND duplikat_von IS NULL",
             (firma, ctx["stelle_id"]))]
         try:
-            treffer += ctx["laufende"](firma)
+            treffer += ctx["laufende"](firma, ohne=eigener_task)  # the posting's own task is no other application
         except Exception as e:  # the assessment must not fail because the board is unreachable
             treffer.append(f"Taskz-Board nicht erreichbar ({type(e).__name__}).")
         return "\n".join(treffer) if treffer else f"Keine laufenden Bewerbungen bei {firma}."
@@ -167,7 +168,7 @@ def run_tool(name, args, ctx):
 TASKZ_SPALTEN = {18: "Interessant", 19: "Abgeschickt", 20: "Interview"}  # 21 = Absage: no longer running
 
 
-def laufende_taskz(firma):
+def laufende_taskz(firma, ohne=None):
     """Task titles on the Taskz board for this company, outside the "Absage" column (none without TASKZ_URL)."""
     if not os.environ.get("TASKZ_URL"):
         return []
@@ -176,15 +177,15 @@ def laufende_taskz(firma):
                                  headers={"Authorization": f"Bearer {token.read_text().strip()}"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         tasks = json.load(resp)["tasks"]
-    return laufende_aus(tasks, firma)
+    return laufende_aus(tasks, firma, ohne)
 
 
-def laufende_aus(tasks, firma):
+def laufende_aus(tasks, firma, ohne=None):
     # shortcut: matches the company's first word in the task title ("Beispiel – …"); misses abbreviations like
     # "BfX" for "Bundesamt für X …". Store the company on the task if that matters.
     wort = re.escape(firma.split()[0].lower())
     return [f"{t['title']} (Spalte {TASKZ_SPALTEN[t['columnId']]})" for t in tasks
-            if t["columnId"] in TASKZ_SPALTEN and re.search(rf"\b{wort}\b", t["title"].lower())]
+            if t["columnId"] in TASKZ_SPALTEN and t["id"] != ohne and re.search(rf"\b{wort}\b", t["title"].lower())]
 
 
 def assess(stelle_id, ctx, chat=chat):
@@ -229,16 +230,18 @@ def selfcheck():
     con = sqlite3.connect(":memory:")
     con.executescript("""
         CREATE TABLE stellen (id TEXT, firma TEXT, titel TEXT, ort TEXT, anzeige_text TEXT,
-                              entscheidung TEXT, grund TEXT, duplikat_von TEXT);
+                              entscheidung TEXT, grund TEXT, duplikat_von TEXT, taskz_id INT);
         CREATE TABLE embeddings (stelle_id TEXT, modell TEXT, darstellung TEXT, vektor BLOB);
         CREATE TABLE bewertungen (stelle_id TEXT, datum TEXT, bewerter TEXT, einschaetzung TEXT,
                                   begruendung TEXT, gelesen INT);
-        INSERT INTO stellen VALUES ('s1', 'F', 'Python-Dev', 'Nürnberg', 'Wir suchen Python.', NULL, NULL, NULL);
-        INSERT INTO stellen VALUES ('s0', 'F', 'Go-Dev', 'Nürnberg', 'Go.', 'bewerben', NULL, NULL);
+        INSERT INTO stellen VALUES ('s1', 'F', 'Python-Dev', 'Nürnberg', 'Wir suchen Python.', NULL, NULL, NULL, 9);
+        INSERT INTO stellen VALUES ('s0', 'F', 'Go-Dev', 'Nürnberg', 'Go.', 'bewerben', NULL, NULL, NULL);
     """)
     ctx = {"con": con, "lebenslauf": "Python, Django", "kriterien": "Softwareentwicklung",
-           "laufende": lambda firma: laufende_aus([{"title": "F – Java", "columnId": 19}, {"title": "F – Alt", "columnId": 21},
-                                                   {"title": "FX – Go", "columnId": 18}], firma)}
+           "laufende": lambda firma, ohne: laufende_aus(
+               [{"id": 1, "title": "F – Java", "columnId": 19}, {"id": 2, "title": "F – Alt", "columnId": 21},
+                {"id": 3, "title": "FX – Go", "columnId": 18}, {"id": 9, "title": "F – Python-Dev", "columnId": 19}],
+               firma, ohne)}  # task 9 is s1's own
 
     def call(i, name, args):
         return {"role": "assistant", "content": None, "tool_calls": [
@@ -249,7 +252,7 @@ def selfcheck():
         call(6, "kriterien_lesen", "{}"),
         call(2, "anzeige_lesen", "{}"),
         call(7, "aehnliche_entscheidungen", "{}"),                        # no vectors yet -> says so
-        call(8, "laufende_bewerbungen", "{}"),                            # only the running task of company F
+        call(8, "laufende_bewerbungen", "{}"),                            # only F's other running task, not s1's own
         {"role": "assistant", "content": "Passt gut."},                    # no tool call -> nudged
         call(3, "einschaetzung_abgeben", '{"einschaetzung": "super"}'),    # invalid label -> error back
         call(4, "einschaetzung_abgeben", "{kaputt"),                       # invalid JSON -> error back

@@ -137,9 +137,9 @@ def selfcheck():
     con = sqlite3.connect(":memory:")
     con.executescript("""
         CREATE TABLE stellen (id TEXT, firma TEXT, titel TEXT, ort TEXT, anzeige_text TEXT,
-                              entscheidung TEXT, grund TEXT, duplikat_von TEXT);
-        INSERT INTO stellen VALUES ('s1', 'F', 'Python-Dev', 'Nürnberg', 'Wir suchen Python.', 'bewerben', NULL, NULL),
-                                   ('s2', 'G', 'Java-Dev', 'Erlangen', 'Wir suchen Java.', 'nichts', 'zu weit', NULL);
+                              entscheidung TEXT, grund TEXT, duplikat_von TEXT, taskz_id INT);
+        INSERT INTO stellen VALUES ('s1', 'F', 'Python-Dev', 'Nürnberg', 'Wir suchen Python.', 'bewerben', NULL, NULL, 9),
+                                   ('s2', 'G', 'Java-Dev', 'Erlangen', 'Wir suchen Java.', 'nichts', 'zu weit', NULL, NULL);
         ALTER TABLE stellen ADD COLUMN quelle TEXT;
     """)
     class Fake(Embeddings):  # deterministic 2-d vectors; langchain's fake embeddings need numpy
@@ -152,7 +152,7 @@ def selfcheck():
     emb = Fake()
     store = gedaechtnis_bauen(con, emb)
     tools = {t.name: t for t in tools_bauen(con, "Python, Django", "Softwareentwicklung", store, emb,
-                                            laufende=lambda firma: [f"{firma} – Alt (Spalte Abgeschickt)"])}
+                                            laufende=lambda firma, ohne: [f"{firma} – Alt (Spalte Abgeschickt, ohne Task {ohne})"])}
     assert set(tools) == {"lebenslauf_lesen", "kriterien_lesen", "anzeige_lesen", "aehnliche_entscheidungen",
                           "laufende_bewerbungen"}
     # The posting ID is injected, never part of the schema the model sees.
@@ -161,7 +161,7 @@ def selfcheck():
     assert tools["anzeige_lesen"].func(runtime=runtime).startswith("F – Python-Dev")
     nachbarn = tools["aehnliche_entscheidungen"].func(runtime=runtime)
     assert "G – Java-Dev" in nachbarn and "F – Python-Dev" not in nachbarn and "Grund: zu weit" in nachbarn, nachbarn
-    assert tools["laufende_bewerbungen"].func(runtime=runtime) == "F – Alt (Spalte Abgeschickt)"
+    assert tools["laufende_bewerbungen"].func(runtime=runtime) == "F – Alt (Spalte Abgeschickt, ohne Task 9)"
 
     antwort = AIMessage(content="", tool_calls=[{"name": "Einschaetzung", "id": "c1", "args": {
         "einschaetzung": "passt", "begruendung": "Python passt.", "luecken": [], "gelesen": True}}])
