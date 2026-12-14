@@ -193,7 +193,7 @@ def graph():
 
 
 class Schritt(BaseModel):
-    aktion: Literal["start", "antworten", "ueberarbeiten", "neu", "freigeben", "weiter"]
+    aktion: Literal["start", "antworten", "ueberarbeiten", "neu", "freigeben", "weiter", "zurueck"]
     text: str | None = None
     modell: str | None = None
     entwurf: anschreiben.Entwurf | None = None  # draft edited by hand (ueberarbeiten, freigeben)
@@ -251,6 +251,8 @@ def anschreiben_schritt(stelle_id: str, s: Schritt):
             z = anschreiben.zustand(graph(), stelle_id)
         if s.aktion == "freigeben" and z["schritt"] == "fertig":
             z["hinweise"] = taskz_unterlagen(stelle_id, z["dateien"])
+        if s.aktion == "zurueck":
+            z["hinweise"] = taskz_zurueck(stelle_id)
         return z
     except anschreiben.FalscherSchritt as e:
         raise HTTPException(409, str(e))
@@ -308,6 +310,21 @@ def taskz_unterlagen(stelle_id, dateien):
     except Exception as e:
         return [f"Taskz-Task #{task_id} nicht aktualisiert ({type(e).__name__}); Unterlagen bitte von Hand anhängen."]
     return [f"Mappe und Zeugnis an Taskz-Task #{task_id} gehängt, Checkliste abgehakt."]
+
+
+def taskz_zurueck(stelle_id):
+    """Reopened cover letter: the application is not sent anymore, and the Taskz task goes back to "Interessant"."""
+    with db() as con:
+        con.execute("UPDATE stellen SET abgeschickt_am = NULL WHERE id = ? OR duplikat_von = ?", (stelle_id, stelle_id))
+        con.commit()
+        task_id = con.execute("SELECT taskz_id FROM stellen WHERE id = ?", (stelle_id,)).fetchone()[0]
+    if not taskz.aktiv() or not task_id:
+        return []
+    try:
+        with taskz.client() as c:
+            return taskz.zurueck(c, task_id)
+    except Exception as e:
+        return [f"Taskz-Task #{task_id} nicht zurückgesetzt ({type(e).__name__}); bitte von Hand nach „Interessant“."]
 
 
 @app.get("/api/modelle")

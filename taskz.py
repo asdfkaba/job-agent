@@ -83,6 +83,26 @@ def abgeschickt(c, task_id):
     c.patch(f"/tasks/{task_id}/move", json={"columnId": ABGESCHICKT, "position": ende}).raise_for_status()
 
 
+def zurueck(c, task_id):
+    """Undo unterlagen_fertig/abgeschickt when the user reopens the cover letter: task back to "Interessant",
+    "Anschreiben"/"Lebenslauf" unticked, the built PDFs removed. Returns hints for what could not be done."""
+    tasks = c.get(f"/boards/{BOARD}").raise_for_status().json()["tasks"]
+    if next(t["columnId"] for t in tasks if t["id"] == task_id) != INTERESSANT:
+        ende = sum(1 for t in tasks if t["columnId"] == INTERESSANT)
+        c.patch(f"/tasks/{task_id}/move", json={"columnId": INTERESSANT, "position": ende}).raise_for_status()
+    for punkt in c.get(f"/tasks/{task_id}").raise_for_status().json()["checklist"]:
+        if punkt["text"] in ("Anschreiben", "Lebenslauf") and punkt["checked"]:
+            c.patch(f"/tasks/{task_id}/checklist/{punkt['id']}", json={"checked": False}).raise_for_status()
+    alt = [a for a in c.get(f"/tasks/{task_id}/attachments").raise_for_status().json()
+           if a["name"].startswith(("Bewerbungsmappe_", "Zeugnis_"))]
+    for a in alt:
+        r = c.delete(f"/attachments/{a['id']}")
+        if r.status_code == 403:  # the API token may not delete (yet)
+            return [f"Alte Mappe an Taskz-Task #{task_id} bitte von Hand löschen (Token darf keine Anhänge löschen)."]
+        r.raise_for_status()
+    return []
+
+
 def selfcheck():
     import json
     import tempfile
@@ -129,6 +149,33 @@ def selfcheck():
     aufrufe.clear()
     abgeschickt(c, 7)
     assert json.loads(aufrufe[-1][2]) == {"columnId": ABGESCHICKT, "position": 1}  # behind the one task already there
+
+    # zurueck: task 2 sits in Abgeschickt with both items ticked and an old Mappe attached
+    task["checklist"][1]["checked"] = task["checklist"][2]["checked"] = True
+    anhaenge = [{"id": "k1", "name": "Bewerbungsmappe_Max_Muster.pdf"}, {"id": "k2", "name": "Anzeige.pdf"}]
+    verboten = False
+
+    def antwort2(req):
+        if req.url.path.endswith("/attachments") and req.method == "GET":
+            aufrufe.append((req.method, req.url.path, req.content))
+            return httpx.Response(200, json=anhaenge)
+        if req.method == "DELETE":
+            aufrufe.append((req.method, req.url.path, req.content))
+            return httpx.Response(403 if verboten else 204)
+        return antwort(req)  # records the call itself
+
+    c2 = httpx.Client(base_url="https://taskz.test/api", transport=httpx.MockTransport(antwort2))
+    aufrufe.clear()
+    assert zurueck(c2, 2) == []
+    assert [(m, p) for m, p, _ in aufrufe if m != "GET"] == [
+        ("PATCH", "/api/tasks/2/move"), ("PATCH", "/api/tasks/2/checklist/11"), ("PATCH", "/api/tasks/2/checklist/12"),
+        ("DELETE", "/api/attachments/k1")]  # the posting PDF stays
+    assert json.loads(aufrufe[1][2]) == {"columnId": INTERESSANT, "position": 1}
+    verboten = True
+    task["checklist"][1]["checked"] = task["checklist"][2]["checked"] = False
+    aufrufe.clear()
+    assert "von Hand" in zurueck(c2, 7)[0]
+    assert not any(p.endswith("/move") for _, p, _ in aufrufe)  # already in Interessant
 
 
 if __name__ == "__main__":

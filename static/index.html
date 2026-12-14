@@ -237,6 +237,7 @@
                 </li>
               </ul>
               <p v-else><a :href="`/api/anschreiben/${encodeURIComponent(aktiv.id)}/pdf`" target="_blank">Bewerbungsmappe öffnen</a></p>
+              <p><button :disabled="laeuft" @click="zurueck">Zurück zum Entwurf</button></p>
               <details :open="!!az.mail">
                 <summary>Mailtext (für Bewerbungen per E-Mail)</summary>
                 <template v-if="az.mail">
@@ -382,6 +383,10 @@ Vue.createApp({
       this.ansicht = "bewerben"; this.ergebnis = null;
       await this.laden();
       await this.waehlen(this.offen.find(x => x.id === s.id) || s);
+    },
+    zurueck() {  // Vue templates cannot call window.confirm directly
+      if (confirm("Zurück zum letzten Entwurf? Der Taskz-Task geht zurück nach „Interessant“, die Bewerbung gilt als nicht abgeschickt. Nach erneuter Freigabe werden die PDFs neu gebaut und überschrieben."))
+        this.schritt("zurueck");
     },
     async schritt(aktion) {
       if ((aktion === "antworten" || aktion === "ueberarbeiten") && !this.text.trim()) {

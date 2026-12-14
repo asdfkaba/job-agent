@@ -310,7 +310,7 @@ def standard_modell():
 
 
 ERLAUBT = {"keiner": {"start"}, "fragen": {"antworten"}, "pruefen": {"ueberarbeiten", "neu", "freigeben"},
-           "fehler": {"weiter"}, "fertig": set()}
+           "fehler": {"weiter"}, "fertig": {"zurueck"}}
 
 
 class FalscherSchritt(ValueError):
@@ -333,6 +333,9 @@ def ausfuehren(graph, stelle_id, aktion, text=None, modell=None, entwurf=None):
         graph.invoke(Command(resume={"aktion": "neu", "modell": modell}), cfg)
     elif aktion == "freigeben":
         graph.invoke(Command(resume={"aktion": "freigeben", "entwurf": entwurf}), cfg)
+    elif aktion == "zurueck":  # reopen the review of the last draft; approving again rebuilds and overwrites the PDFs
+        graph.update_state(cfg, {"freigegeben": False}, as_node="entwerfen")
+        graph.invoke(None, cfg)
     elif aktion == "weiter":
         if modell:
             graph.update_state(cfg, {"modell": modell})
@@ -487,6 +490,15 @@ def selfcheck():
             assert (ordner / "einreichen/mail.md").read_text() == "**An:** a@b.de\n**Betreff:** Betreff von Hand\n\nHallo,\n\nanbei.\n\nGrüße\nMax Muster\n"
             assert z["mail"]["freigegeben"].endswith("mail.md") and z["mail"]["betreff"] == "Betreff von Hand" and z["mail"]["an"] == "a@b.de"
             assert [pathlib.Path(d).name for d in z["dateien"]][-1] == "Zeugnis_Max_Muster.pdf"  # upload list unchanged
+
+            # Back from fertig to the review of the last draft; approving again rebuilds, the mail is kept.
+            ausfuehren(graph, "s1", "zurueck")
+            z = zustand(graph, "s1")
+            assert z["schritt"] == "pruefen" and z["entwuerfe"][-1]["entwurf"]["absaetze"] == ["Kürzer.", "Von Hand."]
+            ausfuehren(graph, "s1", "freigeben", entwurf={**von_hand, "absaetze": ["Kürzer.", "Ohne Umbruch."]})
+            z = zustand(graph, "s1")
+            assert z["schritt"] == "fertig" and z["mail"]["freigegeben"].endswith("mail.md")
+            assert "Ohne Umbruch." in (ordner / "anschreiben/main.tex").read_text()
 
             # A failing model call leaves the run at that step, shown as "fehler" so the UI can offer a retry.
             con.execute("INSERT INTO stellen VALUES ('s2', 'Bar AG', 'Ops', 'Linux', NULL, NULL)")
