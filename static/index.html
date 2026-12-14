@@ -93,6 +93,7 @@
   .pdf { width: 100%; height: 95vh; border: 1px solid var(--line); border-radius: 10px; margin-top: 1rem; background: #fff; }
   details { margin-top: 1rem; }
   summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+  .anmerkung { background: var(--brand-soft); border-radius: 8px; padding: .6rem .8rem; white-space: pre-wrap; }
   .frueher { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; }
   .brieftext-lesen { white-space: pre-wrap; font-family: Georgia, serif; color: #444; }
   .zeile { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: .6rem 0; }
@@ -191,6 +192,7 @@
             </template>
             <template v-if="az.schritt === 'pruefen'">
               <p class="meta">Entwurf {{ az.entwuerfe.length }} von {{ entwurf.modell }}<span v-if="entwurf.usd"> · {{ cent(entwurf.usd) }}</span></p>
+              <p v-if="entwurf.entwurf.anmerkung" class="anmerkung"><strong>{{ entwurf.modell }}:</strong> {{ entwurf.entwurf.anmerkung }}</p>
               <div class="brief">
                 <label>Empfänger <textarea v-model="bearbeitet.empfaenger" rows="4"></textarea></label>
                 <label>Betreff <input v-model="bearbeitet.betreff"></label>

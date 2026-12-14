@@ -78,6 +78,8 @@ class Entwurf(BaseModel):
     betreff: str
     anrede: str = Field(description="z. B. „Sehr geehrte Frau Müller,“")
     absaetze: list[str]
+    anmerkung: str = Field("", description="An den Bewerber, nicht Teil des Briefs: kurz, was du geändert hast, "
+                                           "Antworten auf seine Fragen, Bedenken. Leer, wenn es nichts zu sagen gibt.")
 
 
 class Mail(BaseModel):
@@ -217,7 +219,9 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN, frueher=lambda stel
     def entwerfen(z: Zustand):
         firma, titel, text = stelle(z["stelle_id"])
         bisher = z.get("entwuerfe", [])
-        auftrag = (f"Bisheriger Entwurf:\n{bisher[-1]['entwurf']}\n\nÄnderungswunsch: {z['wunsch']}"
+        brief = {k: v for k, v in bisher[-1]["entwurf"].items() if k != "anmerkung"} if bisher else None
+        auftrag = (f"Bisheriger Entwurf:\n{brief}\n\nÄnderungswunsch oder Frage des Bewerbers: {z['wunsch']}\n"
+                   "Ist es eine Frage, beantworte sie in anmerkung und ändere den Entwurf nur, wenn es nötig ist."
                    if bisher and not z.get("neu") else "Schreibe den Entwurf.")
         e, usd = strukturiert(z["modell"], Entwurf, [
             ("system", regeln),
@@ -230,8 +234,9 @@ def graph_bauen(con, bewerbungen, lebenslauf, regeln=REGELN, frueher=lambda stel
         antwort = interrupt({"schritt": "pruefen", "entwurf": z["entwuerfe"][-1]})
         neu = {}
         if antwort.get("entwurf"):  # edited by hand in the UI: becomes the latest draft
-            von_hand = Entwurf(**antwort["entwurf"]).model_dump()
-            if von_hand != z["entwuerfe"][-1]["entwurf"]:
+            # the UI sends the letter fields only; the model's note is no part of the letter
+            von_hand = Entwurf(**{**antwort["entwurf"], "anmerkung": ""}).model_dump()
+            if von_hand != {**z["entwuerfe"][-1]["entwurf"], "anmerkung": ""}:
                 neu["entwuerfe"] = z["entwuerfe"] + [{"modell": "von Hand", "usd": 0.0, "entwurf": von_hand}]
         if antwort["aktion"] == "freigeben":
             return {**neu, "freigegeben": True}
@@ -428,8 +433,8 @@ def selfcheck():
         def bind_tools(self, tools, **kwargs):
             return self
 
-    fake = Fake(messages=iter([antwort("Analyse", analyse), antwort("Entwurf", entwurf),
-                               antwort("Entwurf", {**entwurf, "absaetze": ["Mittel."]}),
+    fake = Fake(messages=iter([antwort("Analyse", analyse), antwort("Entwurf", {**entwurf, "anmerkung": "Erster."}),
+                               antwort("Entwurf", {**entwurf, "absaetze": ["Mittel."], "anmerkung": "Gekürzt."}),
                                antwort("Entwurf", {**entwurf, "absaetze": ["Kürzer."]}),
                                antwort("Mail", {"betreff": "Bewerbung", "text": "Hallo,\n\nanbei.\n\nGrüße"}),
                                antwort("Mail", {"betreff": "Bewerbung, Kennziffer 7", "text": "Hallo,\n\nanbei, Kennziffer 7.\n\nGrüße"})]))
@@ -454,7 +459,9 @@ def selfcheck():
             assert zustand(graph, "s1")["schritt"] == "fragen"
             ausfuehren(graph, "s1", "antworten", "weil Python", "m2")
             assert zustand(graph, "s1")["schritt"] == "pruefen"
-            ausfuehren(graph, "s1", "ueberarbeiten", "kürzer")
+            assert zustand(graph, "s1")["entwuerfe"][-1]["entwurf"]["anmerkung"] == "Erster."
+            ausfuehren(graph, "s1", "ueberarbeiten", "kürzer", entwurf=entwurf)  # unchanged letter, no note: no "von Hand"
+            assert zustand(graph, "s1")["entwuerfe"][-1]["entwurf"]["anmerkung"] == "Gekürzt."
             ausfuehren(graph, "s1", "neu", modell="m3")
             von_hand = {**zustand(graph, "s1")["entwuerfe"][-1]["entwurf"], "absaetze": ["Kürzer.", "Von Hand."]}
             ausfuehren(graph, "s1", "freigeben", entwurf=von_hand)
