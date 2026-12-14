@@ -17,6 +17,8 @@ const treffer = computed(() => {
   return props.modelle.filter(m => m.id.toLowerCase().includes(q));
 });
 
+const gewaehlt = computed(() => props.modelle.find(m => m.id === wert.value));
+
 const DATEN = {
   "ZDR": { klasse: "gut", text: "keine Speicherung nach der Verarbeitung" },
   "ZDR/Safety": { klasse: "gut", text: "je nach Hoster ZDR oder Speicherung nur zur Missbrauchserkennung" },
@@ -49,10 +51,19 @@ function taste(e: KeyboardEvent) {
 
 <template>
   <span class="modellwahl">
-    <input v-bind="$attrs" v-model="wert" role="combobox" autocomplete="off" aria-autocomplete="list" :aria-controls="`${id}-liste`"
+    <input v-bind="$attrs" v-model="wert" role="combobox" :aria-describedby="`${id}-info`" autocomplete="off" aria-autocomplete="list" :aria-controls="`${id}-liste`"
            :aria-expanded="offen && treffer.length > 0"
            :aria-activedescendant="offen && aktiv >= 0 ? `${id}-${aktiv}` : undefined"
            @focus="oeffnen" @click="oeffnen" @input="offen = true; aktiv = -1" @blur="offen = false" @keydown="taste">
+    <!-- facts of the chosen model inside the field, right-aligned; clicks go through to the input -->
+    <span :id="`${id}-info`" class="info">
+      <template v-if="gewaehlt">
+        <span v-if="gewaehlt.daten" class="label" :class="DATEN[gewaehlt.daten].klasse" :title="hosterText(gewaehlt)">{{ gewaehlt.daten }}</span>
+        <span v-if="gewaehlt.offen !== undefined" class="label">{{ gewaehlt.offen ? "offene Gewichte" : "proprietär" }}</span>
+        <small v-if="gewaehlt.preis" title="US-Dollar pro Million Tokens, Eingabe / Ausgabe">{{ gewaehlt.preis }}</small>
+      </template>
+      <small v-else-if="wert && modelle.length">unbekanntes Modell</small>
+    </span>
     <ul v-show="offen && treffer.length" :id="`${id}-liste`" role="listbox">
       <!-- mousedown.prevent keeps the focus in the input, so blur does not close the list before the click -->
       <li v-for="(m, i) in treffer" :id="`${id}-${i}`" :key="m.id" role="option" :aria-selected="i === aktiv"

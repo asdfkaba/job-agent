@@ -38,11 +38,6 @@ const entwurf = computed(() => az.value!.entwuerfe[az.value!.entwuerfe.length - 
 // A letter needs a postal address: at least a line with a German postcode (or a visible [TODO]).
 const ohneAdresse = computed(() => !!bearbeitet.value && !/\b\d{5}\b|\[TODO/.test(bearbeitet.value.empfaenger));
 const zeichen = computed(() => (bearbeitet.value ? bearbeiteterBrief().absaetze.join(" ").length : 0));
-const preis = computed(() => {
-  const m = modelle.value.find(m => m.id === modell.value);
-  return m ? (m.preis && `${m.preis} pro Mio. Tokens (ein/aus)${m.daten ? ` · Daten: ${m.daten}` : ""}`)
-           : "Unbekanntes Modell";
-});
 
 onMounted(async () => {
   modellListe ??= get("/api/modelle");
@@ -206,8 +201,7 @@ const mailto = computed(() => {
     <p v-if="laeuft" class="laeuft">{{ laeuftText }}</p>
     <template v-else-if="az">
       <div v-if="!['fertig', 'laeuft'].includes(az.schritt) && !(az.schritt === 'keiner' && stelle.bewerbung_ordner)" class="zeile">
-        <label>Modell <ModellWahl v-model="modell" :modelle="modelle" aria-describedby="preis" /></label>
-        <small id="preis" class="meta">{{ preis }}</small>
+        <label>Modell <ModellWahl v-model="modell" :modelle="modelle" /></label>
       </div>
       <p v-if="az.schritt === 'keiner' && stelle.bewerbung_ordner">Von Hand angelegt: Ordner <code>{{ stelle.bewerbung_ordner }}</code></p>
       <template v-else-if="az.schritt === 'keiner'">
@@ -309,7 +303,6 @@ const mailto = computed(() => {
           </template>
           <div class="zeile">
             <label>Modell <ModellWahl v-model="modell" :modelle="modelle" /></label>
-            <small class="meta">{{ preis }}</small>
           </div>
           <label>{{ az.mail ? "Änderungswunsch" : "Wunsch (optional)" }} <textarea v-model="text" rows="3"
             placeholder="z. B. „Gehaltsvorstellung 55k nennen“ – oder oben direkt im Text ändern"></textarea></label>
