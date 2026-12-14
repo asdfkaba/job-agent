@@ -4,7 +4,7 @@ The UI creates the task on "bewerben", attaches the documents and ticks the chec
 built, and moves it to "Abgeschickt" when the user has sent the application. The /jobsuche skill later fills in
 the details (application route, deadline, contact, posting PDF) for tasks that still carry MARKER.
 Token: file TASKZ_TOKEN_FILE (default ~/Bewerbungen/.taskz_token); never logged. It cannot archive or delete tasks;
-deleting attachments needs the scope attachments:remove.
+attachments:write also allows deleting attachments.
 
 Self-check: uv run --project langchain-variante python taskz.py
 """
@@ -98,7 +98,7 @@ def zurueck(c, task_id):
            if a["name"].startswith(("Bewerbungsmappe_", "Zeugnis_"))]
     for a in alt:
         r = c.delete(f"/attachments/{a['id']}")
-        if r.status_code == 403:  # token without scope attachments:remove
+        if r.status_code == 403:  # token without scope attachments:write
             return [f"Alte Mappe an Taskz-Task #{task_id} bitte von Hand löschen (Token darf keine Anhänge löschen)."]
         r.raise_for_status()
     return []
