@@ -2,6 +2,7 @@
 
 Run:  uv run --project langchain-variante uvicorn server:app --host 127.0.0.1 --port 8000
 DB path from env JOBSUCHE_DB (default ~/Bewerbungen/jobsuche/jobsuche.db); LLM settings from .env.
+The UI is the built Vue app in frontend/dist (cd frontend && npm ci && npm run build).
 """
 import functools
 import json
@@ -17,7 +18,7 @@ import urllib.request
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
 import agent
@@ -43,11 +44,6 @@ def db():
 class Entscheidung(BaseModel):
     entscheidung: Literal["bewerben", "vormerken", "nichts"]
     grund: str | None = None
-
-
-@app.get("/")
-def index():
-    return FileResponse(HERE / "static/index.html")
 
 
 # Rejections without a reason, to add one later: for them the agent's memory only sees "abgelehnt".
@@ -344,3 +340,20 @@ def modelle():
     return {"standard": standard, "modelle": sorted(
         ({"id": m["id"], "preis": f"{float(m['pricing']['prompt']) * 1e6:.2f} / {float(m['pricing']['completion']) * 1e6:.2f} $"}
          for m in aktuell), key=lambda m: m["id"])}
+
+
+DIST = (HERE / "frontend/dist").resolve()
+
+
+@app.get("/{pfad:path}", include_in_schema=False)
+def frontend(pfad: str):
+    """Built UI files; any other path (e.g. /bewerben/<id> after a reload) gets index.html, the router takes over.
+    Registered last, so every /api route above wins."""
+    if pfad.startswith("api/"):
+        raise HTTPException(404, "Unbekannter API-Pfad")
+    datei = (DIST / pfad).resolve()
+    if pfad and datei.is_file() and DIST in datei.parents:  # no ../ out of dist
+        return FileResponse(datei)
+    if not (DIST / "index.html").exists():
+        return PlainTextResponse("UI nicht gebaut: cd frontend && npm ci && npm run build", status_code=503)
+    return FileResponse(DIST / "index.html")

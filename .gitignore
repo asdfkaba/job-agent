@@ -8,3 +8,5 @@ kriterien.md
 anschreiben-regeln.md
 *.db-shm
 *.db-wal
+frontend/node_modules/
+frontend/dist/
