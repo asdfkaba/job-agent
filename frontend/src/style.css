@@ -92,17 +92,24 @@ summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 @keyframes dreh { to { transform: rotate(360deg); } }
 .leer { text-align: center; color: var(--muted); margin-top: 20vh; font-size: 1.1rem; }
 @media (prefers-reduced-motion: reduce) { .laeuft::before { animation: none; } button { transition: none; } }
-/* steps of the cover-letter workflow: done, current, failed, upcoming */
-.anschreiben .ablauf, .ablauf { display: flex; flex-wrap: wrap; gap: .3rem; list-style: none; padding: 0; margin: 0 0 1rem; counter-reset: schritt; }
-.ablauf li { counter-increment: schritt; display: flex; align-items: center; gap: .4rem; padding: .3rem .8rem .3rem .4rem;
-  border-radius: 999px; font-size: .85rem; font-weight: 600; background: var(--bg); color: var(--muted); }
-.ablauf li::before { content: counter(schritt); display: grid; place-items: center; width: 1.4rem; height: 1.4rem;
-  border-radius: 50%; background: #fff; border: 1px solid var(--line); font-size: .75rem; }
-.ablauf li.erledigt { color: #13724c; background: var(--ok-soft); }
-.ablauf li.erledigt::before { content: "✓"; background: var(--ok); border-color: var(--ok); color: #fff; }
-.ablauf li.aktuell { color: #fff; background: var(--brand); }
-.ablauf li.aktuell::before { color: var(--brand); border-color: #fff; }
-.ablauf li.fehler { color: #a32a40; background: var(--bad-soft); }
-.ablauf li.fehler::before { content: "!"; background: var(--bad); border-color: var(--bad); color: #fff; }
+/* steps of the cover-letter workflow as one chevron bar: each segment points into the next */
+.anschreiben .ablauf, .ablauf { display: flex; list-style: none; padding: 0; margin: 0 0 1.2rem; counter-reset: schritt;
+  filter: drop-shadow(0 1px 1px rgba(20,24,40,.08)); }
+.ablauf li { --spitze: .9rem; counter-increment: schritt; flex: 1; display: flex; align-items: center; justify-content: center;
+  gap: .45rem; min-height: 2.6rem; padding: 0 .6rem 0 calc(var(--spitze) + .6rem); margin-left: calc(-1 * var(--spitze) + 2px);
+  font-size: .85rem; font-weight: 600; background: #e9ebf3; color: var(--muted);
+  clip-path: polygon(0 0, calc(100% - var(--spitze)) 0, 100% 50%, calc(100% - var(--spitze)) 100%, 0 100%, var(--spitze) 50%); }
+.ablauf li:first-child { margin-left: 0; padding-left: .9rem; border-radius: 10px 0 0 10px;
+  clip-path: polygon(0 0, calc(100% - var(--spitze)) 0, 100% 50%, calc(100% - var(--spitze)) 100%, 0 100%); }
+.ablauf li:last-child { border-radius: 0 10px 10px 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--spitze) 50%); }
+.ablauf li::before { content: counter(schritt); display: grid; place-items: center; width: 1.35rem; height: 1.35rem;
+  border-radius: 50%; font-size: .72rem; background: rgba(255,255,255,.7); }
+.ablauf li.erledigt { background: var(--ok); color: #fff; }
+.ablauf li.erledigt::before { content: "✓"; background: rgba(255,255,255,.25); }
+.ablauf li.aktuell { background: var(--brand); color: #fff; }
+.ablauf li.aktuell::before { background: #fff; color: var(--brand); }
+.ablauf li.fehler { background: var(--bad); color: #fff; }
+.ablauf li.fehler::before { content: "!"; background: #fff; color: var(--bad); }
 /* "Kosten": below the views, separated by a line */
 .menue .trenner { border-top: 1px solid #2a2f4a; margin-top: .4rem; padding-top: .4rem; }
