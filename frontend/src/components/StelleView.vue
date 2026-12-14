@@ -72,6 +72,7 @@ async function entscheiden(entscheidung: Entscheidung) {
       <span v-if="aktiv.url"> · <a :href="aktiv.url" target="_blank" rel="noopener noreferrer">Anzeige öffnen</a></span>
       <span v-else> · <a :href="suche(aktiv)" target="_blank" rel="noopener noreferrer">Anzeige suchen</a></span>
     </p>
+    <div v-if="ansicht === 'bewerben'" id="ablauf-ziel"></div><!-- Anschreiben renders its step bar here -->
     <Anschreiben v-if="ansicht === 'bewerben'" :key="aktiv.id" :stelle="aktiv" />
     <div v-else class="actions">
       <input ref="grundFeld" v-model="grund" placeholder="Grund (Pflicht beim Ablehnen, z. B. „nur Frontend“)" aria-label="Grund">

@@ -93,7 +93,7 @@ summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 .leer { text-align: center; color: var(--muted); margin-top: 20vh; font-size: 1.1rem; }
 @media (prefers-reduced-motion: reduce) { .laeuft::before { animation: none; } button { transition: none; } }
 /* steps of the cover-letter workflow as one chevron bar: each segment points into the next */
-.anschreiben .ablauf, .ablauf { display: flex; list-style: none; padding: 0; margin: 0 0 1.2rem; counter-reset: schritt;
+.ablauf { display: flex; list-style: none; padding: 0; margin: 1.2rem 0; counter-reset: schritt;
   filter: drop-shadow(0 1px 1px rgba(20,24,40,.08)); }
 .ablauf li { --spitze: .9rem; counter-increment: schritt; flex: 1; display: flex; align-items: center; justify-content: center;
   gap: .45rem; min-height: 2.6rem; padding: 0 .6rem 0 calc(var(--spitze) + .6rem); margin-left: calc(-1 * var(--spitze) + 2px);

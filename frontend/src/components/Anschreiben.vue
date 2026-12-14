@@ -191,14 +191,16 @@ const mailto = computed(() => {
 </script>
 
 <template>
-  <p v-if="fehler" class="fehler" role="alert">{{ fehler }}</p>
-  <div class="anschreiben karte" aria-live="polite">
-    <h2>Anschreiben <small v-if="az && az.kosten_usd" class="meta" style="font-weight:400">· bisher {{ cent(az.kosten_usd) }}</small></h2>
-    <datalist id="modelle"><option v-for="m in modelle" :key="m.id" :value="m.id">{{ m.preis }}</option></datalist>
+  <Teleport defer to="#ablauf-ziel">
     <ol v-if="ablauf" class="ablauf" aria-label="Ablauf der Bewerbung">
       <li v-for="s in ablauf" :key="s.name" :class="s.status"
           :aria-current="s.status === 'aktuell' || s.status === 'fehler' ? 'step' : undefined">{{ s.name }}</li>
     </ol>
+  </Teleport>
+  <p v-if="fehler" class="fehler" role="alert">{{ fehler }}</p>
+  <div class="anschreiben karte" aria-live="polite">
+    <h2>Anschreiben <small v-if="az && az.kosten_usd" class="meta" style="font-weight:400">· bisher {{ cent(az.kosten_usd) }}</small></h2>
+    <datalist id="modelle"><option v-for="m in modelle" :key="m.id" :value="m.id">{{ m.preis }}</option></datalist>
     <ul v-if="hinweise.length" class="hinweise"><li v-for="h in hinweise" :key="h">{{ h }}</li></ul>
     <p v-if="laeuft" class="laeuft">{{ laeuftText }}</p>
     <template v-else-if="az">
