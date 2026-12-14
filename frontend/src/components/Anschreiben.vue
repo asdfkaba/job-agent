@@ -150,6 +150,18 @@ async function abschicken() {
   } finally { laeuft.value = false; }
 }
 
+// Steps as the user sees them; the graph's internal nodes (folder, analysis) belong to "Start".
+const SCHRITTE = ["Start", "Fragen", "Entwurf", "Mappe", "Abgeschickt"];
+const ablauf = computed(() => {
+  const z = az.value;
+  if (!z || z.schritt === "laeuft" || (z.schritt === "keiner" && props.stelle.bewerbung_ordner)) return null;
+  let aktuell: number;
+  if (z.schritt === "fehler") aktuell = !z.analyse ? 0 : !z.entwuerfe.length ? 1 : 2; // the step that raised
+  else aktuell = { keiner: 0, fragen: 1, pruefen: 2, fertig: props.stelle.abgeschickt_am ? 5 : 3 }[z.schritt];
+  return SCHRITTE.map((name, i) => ({ name, status: i < aktuell ? "erledigt" : i > aktuell ? "offen"
+                                      : z.schritt === "fehler" ? "fehler" : "aktuell" }));
+});
+
 const mailto = computed(() => {
   const m = az.value?.mail;
   return m ? `mailto:${enc(m.an)}?subject=${enc(m.betreff)}&body=${enc(m.text)}` : "";
@@ -161,6 +173,10 @@ const mailto = computed(() => {
   <div class="anschreiben karte" aria-live="polite">
     <h2>Anschreiben <small v-if="az && az.kosten_usd" class="meta" style="font-weight:400">· bisher {{ cent(az.kosten_usd) }}</small></h2>
     <datalist id="modelle"><option v-for="m in modelle" :key="m.id" :value="m.id">{{ m.preis }}</option></datalist>
+    <ol v-if="ablauf" class="ablauf" aria-label="Ablauf der Bewerbung">
+      <li v-for="s in ablauf" :key="s.name" :class="s.status"
+          :aria-current="s.status === 'aktuell' || s.status === 'fehler' ? 'step' : undefined">{{ s.name }}</li>
+    </ol>
     <ul v-if="hinweise.length" class="hinweise"><li v-for="h in hinweise" :key="h">{{ h }}</li></ul>
     <p v-if="laeuft" class="laeuft">Das Modell arbeitet … (10–60 Sekunden)</p>
     <template v-else-if="az">
