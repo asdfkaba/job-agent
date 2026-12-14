@@ -27,7 +27,8 @@ agent built with LangChain. The cover-letter workflow uses LangGraph.
 | `langchain-variante/agent_lc.py` | the same agent with LangChain |
 | `gedaechtnis.py` | memory: embeddings of past postings, finds similar decided ones |
 | `eval.py` | precision/recall of a rater against your decisions |
-| `server.py`, `static/index.html` | web UI (FastAPI, Vue) |
+| `server.py` | web UI backend (FastAPI); serves the built UI |
+| `frontend/` | web UI (Vue 3, TypeScript, vue-router, Vite) |
 | `langchain-variante/anschreiben.py` | cover-letter workflow (LangGraph, pauses for your answers and approval) |
 | `taskz.py` | optional: one [Taskz](https://github.com/asdfkaba/Taskz) task per application |
 | `vv.py` | optional: imports placement offers of the German employment agency (BA) from PDFs |
@@ -38,6 +39,7 @@ agent built with LangChain. The cover-letter workflow uses LangGraph.
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/), Python 3.14
+- Node.js 20+ and npm, to build the UI
 - `pdftotext` (poppler) to read the CV, `lualatex` and `qpdf` to build the application PDF
 - An OpenAI-compatible LLM endpoint, e.g. [OpenRouter](https://openrouter.ai)
 
@@ -47,6 +49,7 @@ agent built with LangChain. The cover-letter workflow uses LangGraph.
 cp .env.example .env
 cp kriterien.example.md kriterien.md                    # what you want and don't want in a job
 cp anschreiben-regeln.example.md anschreiben-regeln.md  # personal rules and facts for cover letters
+(cd frontend && npm ci && npm run build)                # build the UI into frontend/dist
 ```
 
 `kriterien.md`, `anschreiben-regeln.md` and `.env` are gitignored: everything personal goes there.
@@ -75,6 +78,9 @@ python3 agent.py --offen     # rate open postings
 uv run --project langchain-variante uvicorn server:app --host 127.0.0.1 --port 8000   # UI on http://127.0.0.1:8000
 python3 eval.py <rater>      # rater name as printed by agent.py, e.g. agent-v7-anforderungen-<model>
 ```
+
+After changes in `frontend/`: `npm run build` there (the server picks up the new files, no restart).
+For UI work, `npm run dev` in `frontend/` serves it with hot reload on http://127.0.0.1:5173 and passes `/api` to port 8000.
 
 LangChain variant (from `langchain-variante/`): `uv run python agent_lc.py --offen`, then `python3 ../eval.py <rater>`.
 

@@ -39,14 +39,23 @@ def gleiche_firma(c, firma):
             if re.search(rf"\b{re.escape(wort)}\b", t["title"].lower())]
 
 
+def abhaken(c, task_id, texte, checked=True):
+    """Tick (or untick) the task's checklist items with these texts, if not already so."""
+    for punkt in c.get(f"/tasks/{task_id}").raise_for_status().json()["checklist"]:
+        if punkt["text"] in texte and punkt["checked"] != checked:
+            c.patch(f"/tasks/{task_id}/checklist/{punkt['id']}", json={"checked": checked}).raise_for_status()
+
+
 def anlegen(c, stelle):
-    """New task in "Interessant" for a posting (dict with firma, titel, ort, url, quelle, frist); returns its id."""
+    """New task in "Interessant" for a posting (dict with firma, titel, ort, url, quelle, frist); returns its id.
+    "Ausschreibung als PDF sichern" is ticked right away: the posting text is already stored by the job search."""
     titel = f"{stelle['firma']} – {stelle['titel']}" + (f", {stelle['ort']}" if stelle.get("ort") else "")
     beschreibung = "\n".join(filter(None, [
         stelle.get("url"), f"Quelle: {stelle['quelle']}" if stelle.get("quelle") else None,
         f"Frist: {stelle['frist']}" if stelle.get("frist") else None, "", MARKER]))
-    r = c.post("/tasks", json={"title": titel, "description": beschreibung, "columnId": INTERESSANT})
-    return r.raise_for_status().json()["id"]
+    task_id = c.post("/tasks", json={"title": titel, "description": beschreibung, "columnId": INTERESSANT}).raise_for_status().json()["id"]
+    abhaken(c, task_id, ["Ausschreibung als PDF sichern"])
+    return task_id
 
 
 def unterlagen_fertig(c, task_id, dateien):
@@ -54,9 +63,7 @@ def unterlagen_fertig(c, task_id, dateien):
     for d in map(pathlib.Path, dateien):
         with d.open("rb") as f:
             c.post(f"/tasks/{task_id}/attachments", files={"file": (d.name, f, "application/pdf")}).raise_for_status()
-    for punkt in c.get(f"/tasks/{task_id}").raise_for_status().json()["checklist"]:
-        if punkt["text"] in ("Anschreiben", "Lebenslauf") and not punkt["checked"]:
-            c.patch(f"/tasks/{task_id}/checklist/{punkt['id']}", json={"checked": True}).raise_for_status()
+    abhaken(c, task_id, ["Anschreiben", "Lebenslauf"])
 
 
 def ausschreibung(c, task_id, pdf):
@@ -64,9 +71,7 @@ def ausschreibung(c, task_id, pdf):
     pdf = pathlib.Path(pdf)
     with pdf.open("rb") as f:
         c.post(f"/tasks/{task_id}/attachments", files={"file": (pdf.name, f, "application/pdf")}).raise_for_status()
-    for punkt in c.get(f"/tasks/{task_id}").raise_for_status().json()["checklist"]:
-        if punkt["text"] == "Ausschreibung als PDF sichern" and not punkt["checked"]:
-            c.patch(f"/tasks/{task_id}/checklist/{punkt['id']}", json={"checked": True}).raise_for_status()
+    abhaken(c, task_id, ["Ausschreibung als PDF sichern"])
 
 
 def label(c, task_id, label_id):
@@ -91,9 +96,7 @@ def zurueck(c, task_id):
     if next(t["columnId"] for t in tasks if t["id"] == task_id) != INTERESSANT:
         ende = sum(1 for t in tasks if t["columnId"] == INTERESSANT)
         c.patch(f"/tasks/{task_id}/move", json={"columnId": INTERESSANT, "position": ende}).raise_for_status()
-    for punkt in c.get(f"/tasks/{task_id}").raise_for_status().json()["checklist"]:
-        if punkt["text"] in ("Anschreiben", "Lebenslauf") and punkt["checked"]:
-            c.patch(f"/tasks/{task_id}/checklist/{punkt['id']}", json={"checked": False}).raise_for_status()
+    abhaken(c, task_id, ["Anschreiben", "Lebenslauf"], checked=False)
     alt = [a for a in c.get(f"/tasks/{task_id}/attachments").raise_for_status().json()
            if a["name"].startswith(("Bewerbungsmappe_", "Zeugnis_"))]
     for a in alt:
@@ -112,7 +115,7 @@ def selfcheck():
     board = {"tasks": [{"id": 1, "title": "Beispiel – Alt", "columnId": 21},
                        {"id": 2, "title": "Andere – X", "columnId": ABGESCHICKT},
                        {"id": 7, "title": "Beispiel – Neu", "columnId": INTERESSANT}]}
-    task = {"title": "T", "description": "D", "labelIds": [], "checklist": [{"id": 10, "text": "Ausschreibung als PDF sichern", "checked": True},
+    task = {"title": "T", "description": "D", "labelIds": [], "checklist": [{"id": 10, "text": "Ausschreibung als PDF sichern", "checked": False},
                           {"id": 11, "text": "Anschreiben", "checked": False},
                           {"id": 12, "text": "Lebenslauf", "checked": False}]}
 
@@ -127,7 +130,9 @@ def selfcheck():
     c = httpx.Client(base_url="https://taskz.test/api", transport=httpx.MockTransport(antwort))
     assert [t["id"] for t in gleiche_firma(c, "Beispiel GmbH")] == [1, 7]
     assert anlegen(c, {"firma": "Beispiel GmbH", "titel": "DevSecOps", "ort": "Jena", "url": "https://x", "quelle": "ba"}) == 7
-    neu = json.loads(aufrufe[-1][2])
+    neu = json.loads(next(b for m, p, b in aufrufe if m == "POST" and p.endswith("/tasks")))
+    assert ("PATCH", "/api/tasks/7/checklist/10") in [(m, p) for m, p, _ in aufrufe]  # posting item ticked at once
+    task["checklist"][0]["checked"] = True  # the mock does not store the PATCH
     assert neu["title"] == "Beispiel GmbH – DevSecOps, Jena" and neu["columnId"] == INTERESSANT and MARKER in neu["description"]
     with tempfile.NamedTemporaryFile(suffix=".pdf") as pdf:
         aufrufe.clear()

@@ -2,6 +2,7 @@
 
 Run:  uv run --project langchain-variante uvicorn server:app --host 127.0.0.1 --port 8000
 DB path from env JOBSUCHE_DB (default ~/Bewerbungen/jobsuche/jobsuche.db); LLM settings from .env.
+The UI is the built Vue app in frontend/dist (cd frontend && npm ci && npm run build).
 """
 import functools
 import json
@@ -17,7 +18,7 @@ import urllib.request
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
 import agent
@@ -45,11 +46,6 @@ class Entscheidung(BaseModel):
     grund: str | None = None
 
 
-@app.get("/")
-def index():
-    return FileResponse(HERE / "static/index.html")
-
-
 # Rejections without a reason, to add one later: for them the agent's memory only sees "abgelehnt".
 # (Reasons are optional for bewerben/vormerken, so those would never leave this list.)
 OHNE_GRUND_SQL = """
@@ -69,6 +65,8 @@ with sqlite3.connect(DB_FILE) as _con:
     anschreiben.spalte_anlegen(_con)
     if "abgeschickt_am" not in {r[1] for r in _con.execute("PRAGMA table_info(stellen)")}:
         _con.execute("ALTER TABLE stellen ADD COLUMN abgeschickt_am TEXT")  # ISO date the application was sent
+    if "usd" not in {r[1] for r in _con.execute("PRAGMA table_info(bewertungen)")}:
+        _con.execute("ALTER TABLE bewertungen ADD COLUMN usd REAL")  # cost of a rating, see agent.save
 
 
 @app.get("/api/offen")
@@ -176,7 +174,7 @@ def abschicken(stelle_id: str):
 def bewertungen(stelle_id, con):
     """All raters' assessments, only after the user has decided (keeps the decision blind)."""
     return [dict(r) for r in con.execute(
-        "SELECT bewerter, datum, einschaetzung, begruendung, gelesen FROM bewertungen"
+        "SELECT bewerter, datum, einschaetzung, begruendung, gelesen, usd FROM bewertungen"
         " WHERE stelle_id = ? ORDER BY datum, rowid", (stelle_id,))]
 
 
@@ -262,6 +260,20 @@ def anschreiben_schritt(stelle_id: str, s: Schritt):
         LAUFEND.discard(stelle_id)
 
 
+@app.post("/api/adresse/{stelle_id:path}")
+def adresse(stelle_id: str):
+    """Employer's postal address from a web search, as a suggestion for the recipient field (nothing is stored)."""
+    with db() as con:
+        zeile = con.execute("SELECT firma, ort, anzeige_text FROM stellen WHERE id = ?", (stelle_id,)).fetchone()
+    if not zeile:
+        raise HTTPException(404, "Unbekannte Stelle")
+    try:
+        a, usd = anschreiben.adresse_suchen(*zeile, os.environ["LLM_MODEL"])  # the cheap model: it only extracts
+    except Exception as e:
+        raise HTTPException(502, f"{type(e).__name__}: {str(e)[:300]}")
+    return {**a.model_dump(), "usd": usd}
+
+
 class MailWunsch(BaseModel):
     aktion: Literal["schreiben", "freigeben"] = "schreiben"
     an: str = ""
@@ -327,6 +339,39 @@ def taskz_zurueck(stelle_id):
         return [f"Taskz-Task #{task_id} nicht zurückgesetzt ({type(e).__name__}); bitte von Hand nach „Interessant“."]
 
 
+@app.get("/api/kosten")
+def kosten():
+    """Recorded LLM costs in USD: cover letters per application and per model, ratings per rater.
+    Only what the API reported per call; costs before recording started (ratings: 2026-12-14) are missing."""
+    with db() as con:
+        stellen = [dict(r) for r in con.execute(BEWERBEN_SQL)]
+        bewerter = [dict(r) for r in con.execute(
+            "SELECT bewerter, COUNT(*) AS anzahl, COUNT(usd) AS mit_kosten, COALESCE(SUM(usd), 0) AS usd"
+            " FROM bewertungen GROUP BY bewerter HAVING COUNT(usd) > 0 ORDER BY usd DESC")]
+    bewerbungen, modelle = [], {}
+    for s in stellen:
+        eintraege = graph().get_state({"configurable": {"thread_id": s["id"]}}).values.get("kosten", [])
+        if not eintraege:
+            continue
+        bewerbungen.append({"id": s["id"], "firma": s["firma"], "titel": s["titel"], "aufrufe": len(eintraege),
+                            "usd": sum(e["usd"] or 0 for e in eintraege)})
+        for e in eintraege:
+            m = modelle.setdefault(e["modell"], {"modell": e["modell"], "aufrufe": 0, "usd": 0.0})
+            m["aufrufe"] += 1
+            m["usd"] += e["usd"] or 0
+    return {"bewerbungen": sorted(bewerbungen, key=lambda b: -b["usd"]),
+            "modelle": sorted(modelle.values(), key=lambda m: -m["usd"]), "bewerter": bewerter}
+
+
+# Developers whose models the picker offers, with how far back (days) releases are listed: older ones are
+# superseded and often pricier. Mistral releases less often, so its current Medium/Small are older.
+# New labs stay out until someone has looked at them: the prompt holds the CV.
+ENTWICKLER = {"anthropic": 120, "openai": 120, "google": 120, "mistralai": 300,
+              "deepseek": 120, "qwen": 120, "z-ai": 120, "moonshotai": 120}
+# Variants for other jobs or with worse data terms (contributor: cheaper because the provider trains on the input)
+SONDERVARIANTE = re.compile(r"-(contributor|cyber|legal|vl|vision|omni)(-|$)")
+
+
 @app.get("/api/modelle")
 @functools.cache
 def modelle():
@@ -334,13 +379,44 @@ def modelle():
     standard = anschreiben.standard_modell()
     if "openrouter.ai" not in os.environ["LLM_BASE_URL"]:
         return {"standard": standard, "modelle": [{"id": standard, "preis": ""}]}
-    # zdr=true: only models with a zero-data-retention endpoint (others fail with this account's privacy settings)
-    with urllib.request.urlopen("https://openrouter.ai/api/v1/models?supported_parameters=tools&zdr=true", timeout=20) as r:
-        daten = json.load(r)["data"]
-    grenze = time.time() - 120 * 86400  # older releases are superseded and often pricier (e.g. Opus 4.1)
-    aktuell = [m for m in daten if m["id"] == standard or (
-        m.get("created", 0) > grenze and ":" not in m["id"] and not m["id"].startswith("~")  # no :batch/:free, no aliases
-        and m.get("architecture", {}).get("output_modalities", ["text"]) == ["text"])]  # no image generators
+    def lesen(pfad):
+        with urllib.request.urlopen(f"https://openrouter.ai/api/v1/{pfad}", timeout=20) as r:
+            return json.load(r)["data"]
+    daten = lesen("models?supported_parameters=tools")
+    # Endpoints with a data commitment: ZDR (no storage) or Safety Retention (stored for abuse checks only, no training).
+    # A model missing here has no commitment: the provider may store and train under its own terms.
+    zusagen = {}
+    for e in lesen("endpoints/zdr"):
+        zusagen.setdefault(e["model_id"], {})[e["provider_name"]] = "Safety Retention" if e["safety_retention"] else "ZDR"
+    def daten_stufe(mid):
+        stufen = set(zusagen.get(mid, {}).values())
+        return "ZDR" if stufen == {"ZDR"} else "ZDR/Safety" if len(stufen) == 2 else stufen.pop() if stufen else "keine Zusage"
+    def passt(m):
+        entwickler = m["id"].split("/")[0]
+        tage = ENTWICKLER.get(entwickler)
+        return (tage is not None and m.get("created", 0) > time.time() - tage * 86400
+                and ":" not in m["id"]  # no :batch/:free variants
+                and not SONDERVARIANTE.search(m["id"])
+                and m.get("architecture", {}).get("output_modalities", ["text"]) == ["text"])  # no image generators
+    aktuell = [m for m in daten if m["id"] == standard or passt(m)]
     return {"standard": standard, "modelle": sorted(
-        ({"id": m["id"], "preis": f"{float(m['pricing']['prompt']) * 1e6:.2f} / {float(m['pricing']['completion']) * 1e6:.2f} $"}
+        ({"id": m["id"], "preis": f"{float(m['pricing']['prompt']) * 1e6:.2f} / {float(m['pricing']['completion']) * 1e6:.2f} $",
+          "daten": daten_stufe(m["id"]), "hoster": zusagen.get(m["id"], {}), "offen": bool(m.get("is_open_weight"))}
          for m in aktuell), key=lambda m: m["id"])}
+
+
+DIST = (HERE / "frontend/dist").resolve()
+
+
+@app.get("/{pfad:path}", include_in_schema=False)
+def frontend(pfad: str):
+    """Built UI files; any other path (e.g. /bewerben/<id> after a reload) gets index.html, the router takes over.
+    Registered last, so every /api route above wins."""
+    if pfad.startswith("api/"):
+        raise HTTPException(404, "Unbekannter API-Pfad")
+    datei = (DIST / pfad).resolve()
+    if pfad and datei.is_file() and DIST in datei.parents:  # no ../ out of dist
+        return FileResponse(datei)
+    if not (DIST / "index.html").exists():
+        return PlainTextResponse("UI nicht gebaut: cd frontend && npm ci && npm run build", status_code=503)
+    return FileResponse(DIST / "index.html")

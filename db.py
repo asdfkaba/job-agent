@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS bewertungen (
   bewerter      TEXT NOT NULL,     -- 'claude-jobsuche', later 'agent-v1', ...
   einschaetzung TEXT NOT NULL CHECK (einschaetzung IN ('passt', 'quereinstieg', 'grenzfall', 'weg', 'ungelesen')),
   begruendung   TEXT,
-  gelesen       INTEGER NOT NULL   -- 0 = judged by title only
+  gelesen       INTEGER NOT NULL,  -- 0 = judged by title only
+  usd           REAL               -- cost of this rating as reported by the LLM API; NULL = unknown
 );
 CREATE TABLE IF NOT EXISTS embeddings (
   stelle_id     TEXT NOT NULL REFERENCES stellen(id),
@@ -77,7 +78,7 @@ def add(con, items, bewerter="claude-jobsuche", datum=None):
             if it.get(f) is not None:
                 con.execute(f"UPDATE stellen SET {f} = ? WHERE id = ?", (it[f], it["id"]))
         con.execute(
-            "INSERT INTO bewertungen VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO bewertungen (stelle_id, datum, bewerter, einschaetzung, begruendung, gelesen) VALUES (?, ?, ?, ?, ?, ?)",
             (it["id"], datum, bewerter, it["einschaetzung"], it.get("begruendung"), int(bool(it.get("gelesen")))),
         )
     con.commit()

@@ -129,12 +129,12 @@ def chat(messages):
     with urllib.request.urlopen(req, timeout=120) as resp:
         data = json.load(resp)
     for k, v in data.get("usage", {}).items():
-        if isinstance(v, int):
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
             USAGE[k] = USAGE.get(k, 0) + v
     return data["choices"][0]["message"]
 
 
-USAGE = {}  # summed token counts as reported by the API (field names vary by provider)
+USAGE = {}  # summed token counts (and OpenRouter's "cost" in USD) as reported by the API; field names vary by provider
 
 
 def run_tool(name, args, ctx):
@@ -218,11 +218,15 @@ def assess(stelle_id, ctx, chat=chat):
     raise RuntimeError(f"{stelle_id}: keine Einschätzung nach {MAX_STEPS} Schritten")
 
 
-def save(con, stelle_id, bewerter, r):
+def save(con, stelle_id, bewerter, r, usd=None):
+    """Store one rating; usd = what the LLM calls for it cost (None if the API reports no cost)."""
+    if "usd" not in {c[1] for c in con.execute("PRAGMA table_info(bewertungen)")}:
+        con.execute("ALTER TABLE bewertungen ADD COLUMN usd REAL")  # DBs created before costs were stored
     begruendung = r["begruendung"] + (f" Lücken: {', '.join(r['luecken'])}" if r.get("luecken") else "")
-    con.execute("INSERT INTO bewertungen VALUES (?, ?, ?, ?, ?, ?)",
+    con.execute("INSERT INTO bewertungen (stelle_id, datum, bewerter, einschaetzung, begruendung, gelesen, usd)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (stelle_id, datetime.date.today().isoformat(), bewerter, r["einschaetzung"], begruendung,
-                 int(bool(r.get("gelesen")))))
+                 int(bool(r.get("gelesen"))), usd))
     con.commit()
 
 
@@ -272,10 +276,10 @@ def selfcheck():
     assert seen[4]["content"].startswith("Keine früheren Entscheidungen")
     assert seen[5]["content"] == "Go-Dev (laut Entscheidung „bewerben“)\nF – Java (Spalte Abgeschickt)", seen[5]["content"]
     assert "Fehler" in seen[7]["content"] and "Fehler" in seen[8]["content"]
-    save(con, "s1", "agent-test", r)
+    save(con, "s1", "agent-test", r, 0.0012)
     cv = ohne_personendaten("Max Muster\nTelefon 0911\nBerufserfahrung\nPython\nNürnberg, 08.12.2026, Max Muster\n")
     assert "Python" in cv and "Muster" not in cv and "0911" not in cv, cv
-    assert con.execute("SELECT einschaetzung, gelesen FROM bewertungen").fetchone() == ("passt", 1)
+    assert con.execute("SELECT einschaetzung, gelesen, usd FROM bewertungen").fetchone() == ("passt", 1, 0.0012)
 
 
 def main():
@@ -306,8 +310,9 @@ def main():
             " AND anzeige_text IS NOT NULL AND duplikat_von IS NULL AND quelle IS NOT 'vermittlungsvorschlag'")]
     print(f"Bewerter: {bewerter}, {len(ids[:a.limit])} Stellen")
     for sid in ids[:a.limit]:
+        vorher = USAGE.get("cost")
         r = assess(sid, ctx)
-        save(con, sid, bewerter, r)
+        save(con, sid, bewerter, r, None if "cost" not in USAGE else USAGE["cost"] - (vorher or 0))
         print(f"{r['einschaetzung']:12} {sid}")
     print("Tokens:", ", ".join(f"{k} {v}" for k, v in USAGE.items()) or "keine Angabe der API")
 
