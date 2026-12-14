@@ -260,6 +260,20 @@ def anschreiben_schritt(stelle_id: str, s: Schritt):
         LAUFEND.discard(stelle_id)
 
 
+@app.post("/api/adresse/{stelle_id:path}")
+def adresse(stelle_id: str):
+    """Employer's postal address from a web search, as a suggestion for the recipient field (nothing is stored)."""
+    with db() as con:
+        zeile = con.execute("SELECT firma, ort, anzeige_text FROM stellen WHERE id = ?", (stelle_id,)).fetchone()
+    if not zeile:
+        raise HTTPException(404, "Unbekannte Stelle")
+    try:
+        a, usd = anschreiben.adresse_suchen(*zeile, os.environ["LLM_MODEL"])  # the cheap model: it only extracts
+    except Exception as e:
+        raise HTTPException(502, f"{type(e).__name__}: {str(e)[:300]}")
+    return {**a.model_dump(), "usd": usd}
+
+
 class MailWunsch(BaseModel):
     aktion: Literal["schreiben", "freigeben"] = "schreiben"
     an: str = ""

@@ -84,6 +84,12 @@ class Entwurf(BaseModel):
                                            "Antworten auf seine Fragen, Bedenken. Leer, wenn es nichts zu sagen gibt.")
 
 
+class Adresse(BaseModel):
+    zeilen: list[str] = Field(description="Postanschrift für die Bewerbung: Firma, ggf. Abteilung, Straße Hausnummer, PLZ Ort")
+    quelle: str = Field(description="URL der Seite, auf der die Adresse steht (Impressum, Kontakt, Karriereseite)")
+    hinweis: str = Field("", description="Unsicherheiten, z. B. nur die Zentrale gefunden statt des Standorts; sonst leer")
+
+
 class Mail(BaseModel):
     betreff: str
     text: str = Field(description="von der Anrede bis einschließlich Grußformel, ohne Namen")
@@ -129,12 +135,13 @@ def llm(modell):
                       max_tokens=8000)
 
 
-def strukturiert(modell, schema, messages):
+def strukturiert(modell, schema, messages, extra_body=None):
     """Structured answer plus its cost in USD (OpenRouter reports it per request; 0 elsewhere)."""
     # tool_choice "auto": some models (e.g. Claude Opus 5.5) reject a forced tool call, so the prompt asks for it instead.
     (rolle, system), *rest = messages
     messages = [(rolle, f"{system}\n\nGib das Ergebnis ausschließlich über das Tool {schema.__name__} ab."), *rest]
-    raw = llm(modell).bind_tools([schema], tool_choice="auto").invoke(messages)
+    kwargs = {"extra_body": extra_body} if extra_body else {}  # e.g. OpenRouter's web search plugin
+    raw = llm(modell).bind_tools([schema], tool_choice="auto", **kwargs).invoke(messages)
     aufrufe = [c for c in raw.tool_calls if c["name"] == schema.__name__]
     if not aufrufe:  # the model answered in plain text
         raise RuntimeError(f"{modell} hat kein strukturiertes Ergebnis geliefert; erneut versuchen oder anderes Modell wählen")
@@ -349,6 +356,24 @@ def ausfuehren(graph, stelle_id, aktion, text=None, modell=None, entwurf=None):
         graph.invoke(None, cfg)  # re-runs the step that raised
     else:
         raise ValueError(aktion)
+
+
+# OpenRouter web search with the Parallel engine, mode turbo: 0.1 US cent per search (Exa, the default: 0.7).
+WEBSUCHE = {"plugins": [{"id": "web", "engine": "parallel", "mode": "turbo", "max_results": 5}]}
+
+
+def adresse_suchen(firma, ort, anzeige, modell):
+    """Postal address of the employer from a web search (the posting often has none); returns (Adresse, usd).
+    shortcut: the cost is shown in the UI but not added to the run's kosten (update_state on a paused run could
+    disturb the pending review); add it there if the dashboard must be exact."""
+    return strukturiert(modell, Adresse, [
+        ("system", "Du suchst die Postanschrift, an die eine schriftliche Bewerbung geht. Nimm die Adresse des "
+                   "Standorts aus der Anzeige, wenn eine Quelle sie nennt; sonst die Anschrift aus dem Impressum der "
+                   "Firma (Hauptsitz) und sag das im hinweis. Keine Zeile wie „Standort X“ ohne Straße. Erfinde "
+                   "nichts: nur wenn auch das Impressum keine Anschrift liefert, [TODO: Straße] und [TODO: PLZ Ort]."),
+        ("user", f"Gesucht: {firma} Impressum Anschrift (Standort {ort or 'unbekannt'})\n\n"
+                 f"Anzeige (Auszug):\n{(anzeige or '')[:2000]}")],
+        extra_body=WEBSUCHE)
 
 
 def mail_schreiben(graph, stelle_id, anzeige, modell, wunsch=None, bisher=None):

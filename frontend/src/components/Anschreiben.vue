@@ -24,6 +24,8 @@ const modelle = ref<Modell[]>([]);
 // The letter as edited in the form; empfaenger and absaetze as plain text.
 const bearbeitet = ref<{ empfaenger: string; betreff: string; anrede: string; text: string } | null>(null);
 const vorschauUrl = ref<string | null>(null);
+const adresse = ref<{ zeilen: string[]; quelle: string; hinweis: string; usd: number } | null>(null);
+const adresseLaeuft = ref(false);
 const vorschauSeiten = ref(0);
 const vorschauLaeuft = ref(false);
 const seiten = ref<number | null>(null);
@@ -96,6 +98,18 @@ async function vorschauZeigen(brief: Brief = bearbeiteterBrief()) {
     vorschauUrl.value = URL.createObjectURL(await r.blob());
     nextTick(() => document.querySelector(".pdf")?.scrollIntoView({ behavior: "smooth" }));
   } finally { vorschauLaeuft.value = false; }
+}
+
+async function adresseSuchen() {
+  fehler.value = ""; adresseLaeuft.value = true;
+  try { adresse.value = await post(`/api/adresse/${enc(props.stelle.id)}`); }
+  catch (e) { fehler.value = `Adresssuche fehlgeschlagen: ${(e as Error).message}`; }
+  finally { adresseLaeuft.value = false; }
+}
+
+function adresseUebernehmen() {
+  bearbeitet.value!.empfaenger = adresse.value!.zeilen.join("\n");
+  adresse.value = null;
 }
 
 function zurueckholen(e: Brief) {
@@ -217,6 +231,21 @@ const mailto = computed(() => {
           <label>Empfänger <textarea v-model="bearbeitet.empfaenger" rows="4" :aria-invalid="ohneAdresse"
                                      aria-describedby="adresse"></textarea></label>
           <p v-if="ohneAdresse" id="adresse" class="fehler">Keine Adresse: Straße und PLZ Ort fehlen beim Empfänger.</p>
+          <div class="zeile">
+            <button :disabled="adresseLaeuft" @click="adresseSuchen"
+                    title="Sucht die Postanschrift im Web (Impressum, Kontakt), etwa 0,2 US-Cent">
+              {{ adresseLaeuft ? "Sucht die Adresse …" : "Adresse im Web suchen" }}</button>
+          </div>
+          <div v-if="adresse" class="anmerkung">
+            <div class="brieftext-lesen">{{ adresse.zeilen.join("\n") }}</div>
+            <p v-if="adresse.hinweis" class="meta">{{ adresse.hinweis }}</p>
+            <p class="meta">Quelle: <a :href="adresse.quelle" target="_blank" rel="noopener noreferrer">{{ adresse.quelle }}</a>
+              · {{ cent(adresse.usd) }}</p>
+            <div class="zeile">
+              <button class="gut" @click="adresseUebernehmen">Übernehmen</button>
+              <button @click="adresse = null">Verwerfen</button>
+            </div>
+          </div>
           <label>Betreff <input v-model="bearbeitet.betreff"></label>
           <label>Anrede <input v-model="bearbeitet.anrede"></label>
           <label>Text (Absätze durch Leerzeile getrennt) <textarea v-model="bearbeitet.text" class="brieftext" aria-describedby="zaehler"></textarea></label>
