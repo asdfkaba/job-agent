@@ -215,7 +215,9 @@ def main():
     tokens = {}
     for sid in ids[:a.limit]:
         r, messages = bewerten(agent, sid, con)
-        eigen.save(con, sid, bewerter, r.model_dump())
+        kosten = [m.response_metadata["token_usage"]["cost"] for m in messages
+                  if "cost" in ((getattr(m, "response_metadata", None) or {}).get("token_usage") or {})]
+        eigen.save(con, sid, bewerter, r.model_dump(), sum(kosten) if kosten else None)
         print(f"{r.einschaetzung:12} {sid}")
         for m in messages:
             for k, v in (getattr(m, "usage_metadata", None) or {}).items():

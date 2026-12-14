@@ -31,6 +31,7 @@ export interface Bewertung {
   begruendung: string;
   datum: string;
   gelesen: number;
+  usd: number | null; // cost of the rating; null for old ratings and the pre-filter
 }
 
 export interface Brief {

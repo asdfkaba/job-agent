@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { post, type Ansicht, type Stelle } from "./api";
+import { get, post, type Ansicht, type Stelle, type Zaehler } from "./api";
 import { laden, liste } from "./store";
 import { datum } from "./util";
 
@@ -19,7 +19,7 @@ const ansicht = computed(() => route.params.ansicht as Ansicht | undefined);
 const aktivId = computed(() => route.params.id as string | undefined);
 
 watch(ansicht, a => {
-  if (!a) return;
+  if (!a) { get<Zaehler>("/api/zaehler").then(z => { liste.zaehler = z; }); return; } // e.g. /kosten: counts only
   liste.ansicht = a; liste.stellen = []; liste.geladen = false;
   laden(a);
 }, { immediate: true });
@@ -61,8 +61,13 @@ const ANSCHREIBEN_CHIP: Record<string, string> = { "fertig": "fertig", "in Arbei
             <span class="anzahl">{{ liste.zaehler[wert] ?? "" }}</span>
           </button>
         </li>
+        <li>
+          <button :aria-current="route.name === 'kosten'" title="Erfasste LLM-Kosten" @click="router.push({ name: 'kosten' })">
+            <span>Kosten</span>
+          </button>
+        </li>
       </ul>
-      <div class="liste">
+      <div v-if="ansicht" class="liste">
         <p v-if="liste.geladen && !liste.stellen.length">Keine Stellen in dieser Ansicht.</p>
         <template v-for="(s, i) in liste.stellen" :key="s.id">
           <h3 v-if="neuerLauf(i)" class="lauf">

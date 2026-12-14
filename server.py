@@ -65,6 +65,8 @@ with sqlite3.connect(DB_FILE) as _con:
     anschreiben.spalte_anlegen(_con)
     if "abgeschickt_am" not in {r[1] for r in _con.execute("PRAGMA table_info(stellen)")}:
         _con.execute("ALTER TABLE stellen ADD COLUMN abgeschickt_am TEXT")  # ISO date the application was sent
+    if "usd" not in {r[1] for r in _con.execute("PRAGMA table_info(bewertungen)")}:
+        _con.execute("ALTER TABLE bewertungen ADD COLUMN usd REAL")  # cost of a rating, see agent.save
 
 
 @app.get("/api/offen")
@@ -172,7 +174,7 @@ def abschicken(stelle_id: str):
 def bewertungen(stelle_id, con):
     """All raters' assessments, only after the user has decided (keeps the decision blind)."""
     return [dict(r) for r in con.execute(
-        "SELECT bewerter, datum, einschaetzung, begruendung, gelesen FROM bewertungen"
+        "SELECT bewerter, datum, einschaetzung, begruendung, gelesen, usd FROM bewertungen"
         " WHERE stelle_id = ? ORDER BY datum, rowid", (stelle_id,))]
 
 
@@ -321,6 +323,30 @@ def taskz_zurueck(stelle_id):
             return taskz.zurueck(c, task_id)
     except Exception as e:
         return [f"Taskz-Task #{task_id} nicht zurückgesetzt ({type(e).__name__}); bitte von Hand nach „Interessant“."]
+
+
+@app.get("/api/kosten")
+def kosten():
+    """Recorded LLM costs in USD: cover letters per application and per model, ratings per rater.
+    Only what the API reported per call; costs before recording started (ratings: 2026-12-14) are missing."""
+    with db() as con:
+        stellen = [dict(r) for r in con.execute(BEWERBEN_SQL)]
+        bewerter = [dict(r) for r in con.execute(
+            "SELECT bewerter, COUNT(*) AS anzahl, COUNT(usd) AS mit_kosten, COALESCE(SUM(usd), 0) AS usd"
+            " FROM bewertungen GROUP BY bewerter HAVING COUNT(usd) > 0 ORDER BY usd DESC")]
+    bewerbungen, modelle = [], {}
+    for s in stellen:
+        eintraege = graph().get_state({"configurable": {"thread_id": s["id"]}}).values.get("kosten", [])
+        if not eintraege:
+            continue
+        bewerbungen.append({"id": s["id"], "firma": s["firma"], "titel": s["titel"], "aufrufe": len(eintraege),
+                            "usd": sum(e["usd"] or 0 for e in eintraege)})
+        for e in eintraege:
+            m = modelle.setdefault(e["modell"], {"modell": e["modell"], "aufrufe": 0, "usd": 0.0})
+            m["aufrufe"] += 1
+            m["usd"] += e["usd"] or 0
+    return {"bewerbungen": sorted(bewerbungen, key=lambda b: -b["usd"]),
+            "modelle": sorted(modelle.values(), key=lambda m: -m["usd"]), "bewerter": bewerter}
 
 
 @app.get("/api/modelle")

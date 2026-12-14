@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { post, enc, type Ansicht, type Bewertung, type Entscheidung, type Stelle } from "../api";
 import { laden, liste } from "../store";
-import { istMarkdown, markdown, suche } from "../util";
+import { cent, istMarkdown, markdown, suche } from "../util";
 import Anschreiben from "./Anschreiben.vue";
 
 const route = useRoute();
@@ -54,7 +54,7 @@ async function entscheiden(entscheidung: Entscheidung) {
     <p v-if="!ergebnis.bewertungen.length">Noch keine Einschätzung vorhanden.</p>
     <div v-for="(b, i) in ergebnis.bewertungen" :key="i" class="bewertung">
       <strong>{{ b.bewerter }}: {{ b.einschaetzung }}</strong>
-      <span class="meta"> · {{ b.datum }}{{ b.gelesen ? '' : ' · nur nach Titel' }}</span>
+      <span class="meta"> · {{ b.datum }}{{ b.gelesen ? '' : ' · nur nach Titel' }}<template v-if="b.usd != null"> · {{ cent(b.usd) }}</template></span>
       <div>{{ b.begruendung }}</div>
     </div>
     <div class="zeile">
