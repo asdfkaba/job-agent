@@ -200,9 +200,8 @@ const mailto = computed(() => {
     <ul v-if="hinweise.length" class="hinweise"><li v-for="h in hinweise" :key="h">{{ h }}</li></ul>
     <p v-if="laeuft" class="laeuft">{{ laeuftText }}</p>
     <template v-else-if="az">
-      <div v-if="!['fertig', 'laeuft'].includes(az.schritt) && !(az.schritt === 'keiner' && stelle.bewerbung_ordner)" class="zeile">
-        <label>Modell <ModellWahl v-model="modell" :modelle="modelle" /></label>
-      </div>
+      <ModellWahl v-if="!['fertig', 'laeuft'].includes(az.schritt) && !(az.schritt === 'keiner' && stelle.bewerbung_ordner)"
+                  v-model="modell" :modelle="modelle" />
       <p v-if="az.schritt === 'keiner' && stelle.bewerbung_ordner">Von Hand angelegt: Ordner <code>{{ stelle.bewerbung_ordner }}</code></p>
       <template v-else-if="az.schritt === 'keiner'">
         <p>Legt den Ordner aus <code>template/</code> an, analysiert die Anzeige und stellt dir Fragen.</p>
@@ -301,9 +300,7 @@ const mailto = computed(() => {
             <p v-if="az.mail.freigegeben"><span class="chip fertig">freigegeben</span> <span class="meta">gespeichert als {{ az.mail.freigegeben }}</span></p>
             <p><a :href="mailto">Im Mailprogramm öffnen</a> <span class="meta">– Bewerbungsmappe von Hand anhängen</span></p>
           </template>
-          <div class="zeile">
-            <label>Modell <ModellWahl v-model="modell" :modelle="modelle" /></label>
-          </div>
+          <ModellWahl v-model="modell" :modelle="modelle" />
           <label>{{ az.mail ? "Änderungswunsch" : "Wunsch (optional)" }} <textarea v-model="text" rows="3"
             placeholder="z. B. „Gehaltsvorstellung 55k nennen“ – oder oben direkt im Text ändern"></textarea></label>
           <button :class="{ primaer: !az.mail }" :disabled="laeuft" @click="mailSchreiben('schreiben')">{{ az.mail ? "Überarbeiten" : "Mailtext schreiben" }}</button>

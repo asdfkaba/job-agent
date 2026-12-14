@@ -51,7 +51,8 @@ function taste(e: KeyboardEvent) {
 
 <template>
   <span class="modellwahl">
-    <input v-bind="$attrs" v-model="wert" role="combobox" :aria-describedby="`${id}-info`" autocomplete="off" aria-autocomplete="list" :aria-controls="`${id}-liste`"
+    <label :for="`${id}-feld`" class="praefix">Modell</label>
+    <input :id="`${id}-feld`" v-bind="$attrs" v-model="wert" role="combobox" :aria-describedby="`${id}-info`" autocomplete="off" aria-autocomplete="list" :aria-controls="`${id}-liste`"
            :aria-expanded="offen && treffer.length > 0"
            :aria-activedescendant="offen && aktiv >= 0 ? `${id}-${aktiv}` : undefined"
            @focus="oeffnen" @click="oeffnen" @input="offen = true; aktiv = -1" @blur="offen = false" @keydown="taste">
