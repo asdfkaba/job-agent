@@ -78,11 +78,12 @@ python3 eval.py <rater>      # rater name as printed by agent.py, e.g. agent-v7-
 
 LangChain variant (from `langchain-variante/`): `uv run python agent_lc.py --offen`, then `python3 ../eval.py <rater>`.
 
-As systemd user services (UI at login; placement offers imported as soon as a PDF lands in the inbox):
+As systemd user services (UI always on; placement offers imported as soon as a PDF lands in the inbox):
 
 ```sh
 cp systemd/* ~/.config/systemd/user/ && systemctl --user daemon-reload
 systemctl --user enable --now job-agent job-agent-vv.path
+loginctl enable-linger                 # start at boot, keep running after logout
 systemctl --user restart job-agent     # after code changes
 ```
 
