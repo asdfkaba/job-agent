@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { get, post, type Ansicht, type Stelle, type Zaehler } from "./api";
 import { laden, liste } from "./store";
@@ -45,13 +45,35 @@ async function laufAbschliessen(tag: string) {
   await laden();
 }
 
+// Settings menu next to the title; closes on any click outside it.
+const einstellungen = ref(false);
+const einstellungenEl = ref<HTMLElement>();
+const schliessen = (e: MouseEvent) => {
+  if (!einstellungenEl.value?.contains(e.target as Node)) einstellungen.value = false;
+};
+onMounted(() => document.addEventListener("click", schliessen));
+onUnmounted(() => document.removeEventListener("click", schliessen));
+watch(() => route.fullPath, () => { einstellungen.value = false; });
+
 const ANSCHREIBEN_CHIP: Record<string, string> = { "fertig": "fertig", "in Arbeit": "arbeit", "von Hand angelegt": "fertig" };
 </script>
 
 <template>
   <main>
     <nav aria-label="Stellen">
-      <div class="logo">Job<span>·</span>Agent</div>
+      <div class="kopf">
+        <div class="logo">Job<span>·</span>Agent</div>
+        <div ref="einstellungenEl" class="einstellungen">
+          <button class="zahnrad" :aria-expanded="einstellungen" aria-haspopup="menu" aria-label="Einstellungen"
+                  title="Einstellungen" @click="einstellungen = !einstellungen">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"
+                 stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <ul v-if="einstellungen" class="einstellungen-menue" role="menu">
+            <li role="none"><RouterLink role="menuitem" :to="{ name: 'kosten' }">Kosten</RouterLink></li>
+          </ul>
+        </div>
+      </div>
       <ul class="menue" aria-label="Ansicht">
         <li v-for="[wert, name, hilfe] in ANSICHTEN" :key="wert">
           <button :aria-current="ansicht === wert" :title="hilfe" @click="router.push({ name: 'stelle', params: { ansicht: wert } })">
@@ -59,11 +81,6 @@ const ANSCHREIBEN_CHIP: Record<string, string> = { "fertig": "fertig", "in Arbei
             <span v-if="wert === 'bewerben' && liste.zaehler.bewerben_offen" class="marker"
                   :title="`${liste.zaehler.bewerben_offen} noch nicht abgeschickt`">{{ liste.zaehler.bewerben_offen }} in Arbeit</span>
             <span class="anzahl">{{ liste.zaehler[wert] ?? "" }}</span>
-          </button>
-        </li>
-        <li>
-          <button :aria-current="route.name === 'kosten'" title="Erfasste LLM-Kosten" @click="router.push({ name: 'kosten' })">
-            <span>Kosten</span>
           </button>
         </li>
       </ul>

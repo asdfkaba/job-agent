@@ -9,7 +9,7 @@ body { font: 15px/1.6 "Inter", system-ui, sans-serif; margin: 0; color: var(--in
 :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
 main { display: grid; grid-template-columns: 22rem 1fr; height: 100vh; }
 nav { background: #171a2b; color: #e8e9f3; overflow-y: auto; display: flex; flex-direction: column; }
-.logo { padding: 1.1rem 1.2rem .4rem; font-weight: 700; font-size: 1.15rem; letter-spacing: .01em; }
+.logo { padding: 0; font-weight: 700; font-size: 1.15rem; letter-spacing: .01em; }
 .logo span { color: #a5a5ff; }
 .menue { list-style: none; margin: 0; padding: .3rem .6rem .8rem; border-bottom: 1px solid #2a2f4a; }
 nav .menue button { display: flex; align-items: center; gap: .5rem; padding: .55rem .8rem; margin: .1rem 0; }
@@ -104,3 +104,12 @@ summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 .ablauf li.aktuell::before { color: var(--brand); border-color: #fff; }
 .ablauf li.fehler { color: #a32a40; background: var(--bad-soft); }
 .ablauf li.fehler::before { content: "!"; background: var(--bad); border-color: var(--bad); color: #fff; }
+/* title row: logo left, settings menu right */
+.kopf { display: flex; align-items: center; justify-content: space-between; padding: 1.1rem .8rem .4rem 1.2rem; }
+.einstellungen { position: relative; }
+nav .zahnrad { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; padding: 0; margin: 0; color: #9ea3c0; border-radius: 8px; }
+nav .zahnrad:hover, nav .zahnrad[aria-expanded="true"] { color: #fff; background: #22263d; }
+.einstellungen-menue { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 10; min-width: 10rem; list-style: none;
+  margin: 0; padding: .3rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.einstellungen-menue a { display: block; padding: .45rem .7rem; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.einstellungen-menue a:hover, .einstellungen-menue a.router-link-active { background: var(--brand-soft); }
