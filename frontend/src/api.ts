@@ -82,6 +82,7 @@ export interface Zustand {
 export interface Modell {
   id: string;
   preis: string;
+  zdr?: boolean;  // false: no zero-data-retention endpoint, the provider may keep the prompt
 }
 
 export class ApiFehler extends Error {}

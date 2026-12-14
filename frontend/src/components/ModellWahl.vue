@@ -45,7 +45,9 @@ function taste(e: KeyboardEvent) {
       <!-- mousedown.prevent keeps the focus in the input, so blur does not close the list before the click -->
       <li v-for="(m, i) in treffer" :id="`${id}-${i}`" :key="m.id" role="option" :aria-selected="i === aktiv"
           @mousedown.prevent="waehlen(m)" @mousemove="aktiv = i">
-        <span>{{ m.id }}</span><small v-if="m.preis">{{ m.preis }}</small>
+        <span>{{ m.id }}<small v-if="m.zdr === false" class="ohne-zdr"
+              title="Kein Zero-Data-Retention-Endpunkt: der Anbieter darf den Prompt speichern">ohne ZDR</small></span>
+        <small v-if="m.preis">{{ m.preis }}</small>
       </li>
     </ul>
   </span>

@@ -124,3 +124,5 @@ summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 .modellwahl li { display: flex; justify-content: space-between; gap: 1.5rem; padding: .4rem .6rem; border-radius: 6px; cursor: pointer; white-space: nowrap; }
 .modellwahl li small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .modellwahl li[aria-selected="true"] { background: var(--brand-soft); }
+.modellwahl .ohne-zdr { margin-left: .5rem; font-size: .7rem; font-weight: 600; padding: .05rem .4rem; border-radius: 99px;
+  background: var(--warn-soft); color: var(--warn-ink); }

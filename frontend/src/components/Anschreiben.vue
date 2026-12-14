@@ -40,7 +40,8 @@ const ohneAdresse = computed(() => !!bearbeitet.value && !/\b\d{5}\b|\[TODO/.tes
 const zeichen = computed(() => (bearbeitet.value ? bearbeiteterBrief().absaetze.join(" ").length : 0));
 const preis = computed(() => {
   const m = modelle.value.find(m => m.id === modell.value);
-  return m ? (m.preis && `${m.preis} pro Mio. Tokens (ein/aus)`) : "Unbekanntes Modell";
+  return m ? (m.preis && `${m.preis} pro Mio. Tokens (ein/aus)${m.zdr === false ? " · ohne ZDR: Anbieter darf den Prompt speichern" : ""}`)
+           : "Unbekanntes Modell";
 });
 
 onMounted(async () => {
