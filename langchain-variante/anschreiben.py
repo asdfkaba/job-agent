@@ -85,7 +85,8 @@ class Entwurf(BaseModel):
 
 
 class Adresse(BaseModel):
-    zeilen: list[str] = Field(description="Postanschrift für die Bewerbung: Firma, ggf. Abteilung, Straße Hausnummer, PLZ Ort")
+    zeilen: list[str] = Field(description="Postanschrift für die Bewerbung: Firma, ggf. Abteilung, Straße Hausnummer, "
+                                          "PLZ Ort; das Land nur bei Adressen außerhalb Deutschlands")
     quelle: str = Field(description="URL der Seite, auf der die Adresse steht (Impressum, Kontakt, Karriereseite)")
     hinweis: str = Field("", description="Unsicherheiten, z. B. nur die Zentrale gefunden statt des Standorts; sonst leer")
 
